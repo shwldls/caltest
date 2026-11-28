@@ -89,7 +89,7 @@ class CloudHeader extends StatelessWidget {
               ),
               const SizedBox(height: 12),
               Text(
-                'MICU Calculator',
+                'Drug Calculator',
                 style: TextStyle(
                   color: Colors.white,
                   fontSize: compact ? 25 : 30,

@@ -33,7 +33,7 @@ class JjonddeukCalculatorApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'MICU Calculator',
+      title: 'Drug Calculator',
       theme: ThemeData(
         useMaterial3: true,
         scaffoldBackgroundColor: snoobiSky,
