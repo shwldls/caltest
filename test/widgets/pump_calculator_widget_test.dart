@@ -313,6 +313,53 @@ void main() {
     expect(find.textContaining('추가성분명'), findsOneWidget);
   });
 
+  testWidgets('two personal copies persist without overwriting the source preset',
+      (tester) async {
+    await _openMicu(tester);
+    await _selectMedication(tester, 'propofol 1g/50mL');
+    final settings = find.byKey(const Key('open-settings-button'));
+    await tester.ensureVisible(settings);
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    for (final name in ['Personal A', 'Personal B']) {
+      final copy = find.byKey(const Key('copy-preset-button'));
+      await tester.ensureVisible(copy);
+      await tester.tap(copy);
+      await tester.pumpAndSettle();
+      final nameField = _editableTextInside(const Key('preset-name-field'));
+      await tester.ensureVisible(nameField);
+      await tester.enterText(nameField, name);
+      final save = find.text('내 프리셋 저장');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byTooltip('설정 닫기'));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(storageKey)!;
+    expect(saved, contains('Personal A'));
+    expect(saved, contains('Personal B'));
+    expect(saved, contains('personal_'));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const JjonddeukCalculatorApp());
+    await tester.pumpAndSettle();
+
+    final personalList = find.byKey(const Key('personal-presets-tile'));
+    await tester.ensureVisible(personalList);
+    await tester.tap(personalList);
+    await tester.pumpAndSettle();
+    expect(find.text('Personal A'), findsOneWidget);
+    expect(find.text('Personal B'), findsOneWidget);
+    expect(find.text('내 프리셋 2개'), findsOneWidget);
+
+    // The search list remains usable and the original preset still exists.
+    await _selectMedication(tester, 'propofol 1g/50mL');
+    expect(find.byKey(const Key('selected-medication-card')), findsOneWidget);
+  });
+
   testWidgets(
       'large text at 320 pixels keeps landing search and details readable',
       (tester) async {

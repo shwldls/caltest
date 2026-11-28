@@ -32,14 +32,14 @@ class JjonddeukCalculatorApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: '스누비 쫀득 계산기',
+      title: 'MICU Calculator',
       theme: ThemeData(
         useMaterial3: true,
-        scaffoldBackgroundColor: const Color(0xFFF7F9FB),
+        scaffoldBackgroundColor: snoobiSky,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF0F6784),
-          primary: const Color(0xFF0F6784),
-          secondary: const Color(0xFFFFD9E4),
+          seedColor: snoobiBlue,
+          primary: snoobiBlue,
+          secondary: const Color(0xFFB9DEFF),
           surface: const Color(0xFFFFFFFF),
         ),
       ),
@@ -174,6 +174,21 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
     return null;
   }
 
+  // Keep older custom presets discoverable, even if their IDs predate
+  // the personal_ prefix. Compare settings without the generated ID.
+  String _presetFingerprint(DrugPreset preset) =>
+      jsonEncode(preset.toJson()..remove('id'));
+
+  List<DrugPreset> get _personalPresets {
+    final defaults = _currentDepartment?.presets ?? const <DrugPreset>[];
+    final fingerprints = defaults.map(_presetFingerprint).toSet();
+    return _currentPresets
+        .where((preset) =>
+            preset.id.startsWith('personal_') ||
+            !fingerprints.contains(_presetFingerprint(preset)))
+        .toList();
+  }
+
   DrugPreset? get _selectedPreset {
     for (final preset in _currentPresets) {
       if (preset.id == _selectedPresetId) return preset;
@@ -302,6 +317,16 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
     });
   }
 
+  void _startCopyPreset() {
+    final preset = _selectedPreset;
+    if (preset == null) return;
+    setState(() {
+      _syncEditorWithSelectedPreset();
+      _isCreatingPreset = true;
+      _nameController.text = '${preset.name} (내 프리셋)';
+    });
+  }
+
   void _autoCalculate() {
     final preset = _selectedPreset;
     if (preset == null) {
@@ -404,9 +429,19 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
       _drugUnitController.text.trim(),
     );
 
+    final presetName = _nameController.text.trim();
+    if (_isCreatingPreset &&
+        _currentPresets.any((item) =>
+            item.name.trim().toLowerCase() == presetName.toLowerCase())) {
+      _showSnackBar('기존 이름과 구별되는 프리셋 이름을 입력해 주세요.');
+      return;
+    }
+
     final preset = DrugPreset(
-      id: _isCreatingPreset ? uniqueId() : (_selectedPreset?.id ?? uniqueId()),
-      name: _nameController.text.trim(),
+      id: _isCreatingPreset
+          ? 'personal_${uniqueId()}'
+          : (_selectedPreset?.id ?? 'personal_${uniqueId()}'),
+      name: presetName,
       searchAliases: parseSearchAliases(_searchAliasesController.text),
       doseUnit: normalizedDoseUnit,
       minDose: minDose,
@@ -432,11 +467,10 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
       _selectedPresetId = preset.id;
       _isCreatingPreset = false;
       _syncEditorWithSelectedPreset();
-      _resultValue = '저장 완료';
-      _resultDetail =
-          '${_currentDepartment?.label ?? ''} 부서에 ${preset.name} 계산식을 저장했습니다.';
-      _resultError = false;
-      _resultDoseWarning = false;
+      _doseController.clear();
+      _applyDefaultResult(
+        '${preset.name} 프리셋을 저장했습니다. 목표 유지용량을 다시 입력해 주세요.',
+      );
     });
 
     await _saveState();
@@ -551,6 +585,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                       departmentLabel: _currentDepartment?.label ?? '-',
                       selectedPresetId: _selectedPresetId,
                       selectedPreset: _selectedPreset,
+                      personalPresets: _personalPresets,
                       doseController: _doseController,
                       weightController: _weightController,
                       resultValue: _resultValue,
@@ -672,8 +707,9 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
             padding: const EdgeInsets.all(14),
             decoration: roundedDecoration(color: const Color(0xFFE8F7FF)),
             child: const Text(
-              '수정·추가한 계산식은 이 브라우저의 현재 기기에만 저장됩니다. '
-              '브라우저 데이터를 삭제하면 사라질 수 있어요.',
+              '내 프리셋은 이 브라우저의 현재 기기에만 저장됩니다. '
+              '농도·단위를 확인한 후 저장하세요. 환자 체중과 처방 용량은 저장하지 않습니다. '
+              '브라우저 데이터를 삭제하면 프리셋이 사라질 수 있습니다.',
               style: TextStyle(
                 fontSize: 13.5,
                 height: 1.4,
@@ -705,12 +741,55 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                 icon: const Icon(Icons.add_rounded, size: 18),
                 label: const Text('새 계산식'),
               ),
+              OutlinedButton.icon(
+                key: const Key('copy-preset-button'),
+                onPressed: _selectedPreset == null
+                    ? null
+                    : () {
+                        _startCopyPreset();
+                        refreshSheet(() {});
+                      },
+                icon: const Icon(Icons.content_copy_rounded, size: 18),
+                label: const Text('선택 약물 복제'),
+              ),
             ],
           ),
+          const SizedBox(height: 18),
+          Text(
+            '내 프리셋 ${_personalPresets.length}개',
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: snoobiInk,
+            ),
+          ),
+          if (_personalPresets.isEmpty)
+            const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('새 계산식을 만들거나 선택 약물을 복제해 보세요.',
+                  style: TextStyle(color: snoobiMuted)),
+            )
+          else
+            ..._personalPresets.map(
+              (preset) => ListTile(
+                key: ValueKey('manage-personal-${preset.id}'),
+                contentPadding: EdgeInsets.zero,
+                title: Text(preset.name),
+                subtitle: Text(
+                  '${formatNumber(preset.drugAmount)} ${preset.drugUnit} / '
+                  '${formatNumber(preset.volumeMl)} mL · ${preset.doseUnit}',
+                ),
+                trailing: const Icon(Icons.edit_outlined),
+                onTap: () {
+                  _changeSelectedPreset(preset.id);
+                  refreshSheet(() {});
+                },
+              ),
+            ),
           const SizedBox(height: 16),
           Text(
             _isCreatingPreset
-                ? '새 계산식 작성 중'
+                ? '개인 프리셋 작성 중'
                 : _selectedPreset == null
                     ? '수정할 약물을 계산 화면에서 먼저 선택해 주세요.'
                     : '수정 대상: ${_selectedPreset!.name}',
@@ -726,7 +805,8 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
             children: [
               EditorField(
                 controller: _nameController,
-                label: '약물명',
+                key: const Key('preset-name-field'),
+                label: '약물명 / 프리셋 이름',
                 width: 280,
               ),
               EditorField(
@@ -839,7 +919,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                       }
                     : null,
                 style: FilledButton.styleFrom(
-                  backgroundColor: const Color(0xFF111827),
+                  backgroundColor: snoobiBlue,
                   foregroundColor: Colors.white,
                   minimumSize: const Size(140, 48),
                   shape: RoundedRectangleBorder(
@@ -847,7 +927,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                   ),
                 ),
                 child: Text(
-                  _isCreatingPreset ? '새 약물 저장' : '선택 약물 수정',
+                  _isCreatingPreset ? '내 프리셋 저장' : '선택 약물 수정',
                 ),
               ),
               OutlinedButton(

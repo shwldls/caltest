@@ -11,6 +11,7 @@ class CalculatorSection extends StatelessWidget {
     required this.departmentLabel,
     required this.selectedPresetId,
     required this.selectedPreset,
+    required this.personalPresets,
     required this.doseController,
     required this.weightController,
     required this.resultValue,
@@ -37,6 +38,7 @@ class CalculatorSection extends StatelessWidget {
   final String departmentLabel;
   final String? selectedPresetId;
   final DrugPreset? selectedPreset;
+  final List<DrugPreset> personalPresets;
   final TextEditingController doseController;
   final TextEditingController weightController;
   final String resultValue;
@@ -172,12 +174,57 @@ class CalculatorSection extends StatelessWidget {
                     onSelected: onPresetSearchSelected,
                   ),
                 ],
+                if (personalPresets.isNotEmpty && !showPresetSearchResults)
+                  ExpansionTile(
+                    key: const Key('personal-presets-tile'),
+                    tilePadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.bookmark_outline, color: snoobiBlue),
+                    title: Text(
+                      '내 프리셋 ${personalPresets.length}개',
+                      style: const TextStyle(
+                          fontSize: 14, fontWeight: FontWeight.w700, color: snoobiInk),
+                    ),
+                    children: [
+                      for (final item in personalPresets)
+                        _PresetSearchResultTile(
+                          preset: item,
+                          selected: item.id == selectedPresetId,
+                          onTap: () => onPresetSearchSelected(item.id),
+                        ),
+                    ],
+                  ),
                 const SizedBox(height: 12),
                 if (preset == null)
                   const _MedicationRequiredBanner()
                 else
-                  _SelectedMedicationCard(preset: preset),
+                  _SelectedMedicationCard(
+                    preset: preset,
+                    isPersonal: personalPresets.any((item) => item.id == preset.id),
+                  ),
                 const SizedBox(height: 8),
+                CalculatorRow(
+                  label: '목표 유지용량',
+                  child: TextFormField(
+                    key: const Key('dose-field'),
+                    controller: doseController,
+                    style: const TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w600),
+                    enabled: preset != null,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      decimal: true,
+                    ),
+                    textInputAction: preset?.useWeight == true
+                        ? TextInputAction.next
+                        : TextInputAction.done,
+                    autovalidateMode: AutovalidateMode.onUserInteraction,
+                    decoration: rowDecoration(hint: '목표 유지용량 입력'),
+                    validator: preset == null
+                        ? null
+                        : (value) => _validatePositiveNumber(value, '목표 유지용량'),
+                    onChanged: (_) => onDoseChanged(),
+                  ),
+                  suffix: UnitLabel(preset?.doseUnit ?? '-'),
+                ),
                 CalculatorRow(
                   label: '몸무게',
                   child: TextFormField(
@@ -189,7 +236,7 @@ class CalculatorSection extends StatelessWidget {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    textInputAction: TextInputAction.next,
+                    textInputAction: TextInputAction.done,
                     autovalidateMode: AutovalidateMode.onUserInteraction,
                     decoration: rowDecoration(hint: '몸무게 입력'),
                     validator: preset?.useWeight ?? false
@@ -215,27 +262,6 @@ class CalculatorSection extends StatelessWidget {
                     ),
                   ),
                 CalculatorRow(
-                  label: '처방용량',
-                  child: TextFormField(
-                    key: const Key('dose-field'),
-                    controller: doseController,
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w600),
-                    enabled: preset != null,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    textInputAction: TextInputAction.done,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    decoration: rowDecoration(hint: '처방용량 입력'),
-                    validator: preset == null
-                        ? null
-                        : (value) => _validatePositiveNumber(value, '처방용량'),
-                    onChanged: (_) => onDoseChanged(),
-                  ),
-                  suffix: UnitLabel(preset?.doseUnit ?? '-'),
-                ),
-                CalculatorRow(
                   label: '주입속도',
                   child: ResultBox(
                     value: resultValue,
@@ -251,6 +277,13 @@ class CalculatorSection extends StatelessWidget {
                     isWarning: resultDoseWarning || resultError,
                   ),
                 ],
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    '계산 보조용입니다. 투여 전 처방, 농도, 체중 및 펌프 설정을 병원 지침에 따라 확인하세요.',
+                    style: TextStyle(fontSize: 12, height: 1.5, color: snoobiMuted),
+                  ),
+                ),
                 if (preset != null) ...[
                   const HandDrawnDivider(),
                   _NoteBoard(
@@ -274,7 +307,7 @@ class CalculatorSection extends StatelessWidget {
                 foregroundColor: snoobiInk,
               ),
               icon: const Icon(Icons.settings_rounded, size: 18),
-              label: const Text('약물 설정 관리'),
+              label: const Text('내 프리셋 · 약물 설정 관리'),
             ),
           ),
         ],
@@ -327,9 +360,10 @@ class _MedicationRequiredBanner extends StatelessWidget {
 }
 
 class _SelectedMedicationCard extends StatelessWidget {
-  const _SelectedMedicationCard({required this.preset});
+  const _SelectedMedicationCard({required this.preset, required this.isPersonal});
 
   final DrugPreset preset;
+  final bool isPersonal;
 
   @override
   Widget build(BuildContext context) {
@@ -351,9 +385,9 @@ class _SelectedMedicationCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text(
-              '선택 약물',
-              style: TextStyle(
+            Text(
+              isPersonal ? '선택 약물 · 내 프리셋' : '선택 약물',
+              style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
                 color: Color(0xFF52606D),
@@ -399,7 +433,7 @@ class ResultStatusBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isWarning ? const Color(0xFFC12828) : const Color(0xFF0F6784);
+    final color = isWarning ? const Color(0xFFC12828) : snoobiBlue;
     final background =
         isWarning ? const Color(0xFFFFE9E7) : const Color(0xFFE8F7FF);
 
@@ -538,7 +572,7 @@ class _PresetSearchResultTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: ValueKey('preset-search-result-${preset.id}'),
-      color: selected ? const Color(0xFFE8F7FF) : const Color(0xFFFFFBDF),
+      color: selected ? const Color(0xFFE8F7FF) : const Color(0xFFF1F6FB),
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: onTap,

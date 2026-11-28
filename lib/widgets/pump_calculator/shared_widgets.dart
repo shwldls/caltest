@@ -1,17 +1,14 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import 'layout_constants.dart';
 
-const snoobiSky = Color(0xFFAEDCEF);
-const snoobiPaper = Color(0xFFFFFEFA);
-const snoobiInk = Color(0xFF171717);
-const snoobiCream = Color(0xFFFFF8B9);
-const snoobiBlue = Color(0xFFAED9EC);
-const snoobiPink = Color(0xFFFFA7D4);
-const snoobiMuted = Color(0xFF52606D);
-const snoobiBorder = Color(0xFFC5CFD2);
+const snoobiSky = Color(0xFFF1F6FB);
+const snoobiPaper = Colors.white;
+const snoobiInk = Color(0xFF123053);
+const snoobiCream = Color(0xFFEAF3FC);
+const snoobiBlue = Color(0xFF1766A9);
+const snoobiMuted = Color(0xFF53677E);
+const snoobiBorder = Color(0xFFD2DFEC);
 
 class SnoobiAsset {
   const SnoobiAsset._();
@@ -34,11 +31,11 @@ class ThemedBoard extends StatelessWidget {
       width: double.infinity,
       decoration: BoxDecoration(
         color: snoobiPaper,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: snoobiInk, width: 1.8),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: snoobiBorder),
       ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(18, 4, 18, 24),
+        padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
         child: child,
       ),
     );
@@ -60,104 +57,63 @@ class CloudHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final compact = titleSize < 40;
-    final height = compact ? 164.0 : 272.0;
-
-    return SizedBox(
-      height: height,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(child: CustomPaint(painter: _CloudPainter())),
-          Positioned(
-            left: compact ? 18 : 28,
-            top: compact ? 18 : 34,
-            child: Image.asset(
-              SnoobiAsset.catMagnifier,
-              width: compact ? 56 : 96,
-              fit: BoxFit.contain,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: EdgeInsets.all(compact ? 14 : 20),
+          decoration: BoxDecoration(
+            color: snoobiInk,
+            borderRadius: BorderRadius.circular(14),
           ),
-          Positioned(
-            right: compact ? 14 : 26,
-            top: compact ? 28 : 70,
-            child: Image.asset(
-              SnoobiAsset.dogMegaphone,
-              width: compact ? 56 : 96,
-              fit: BoxFit.contain,
-            ),
-          ),
-          Positioned(
-            left: compact ? 106 : 142,
-            top: compact ? 48 : 124,
-            child: _DecorationAsset(
-              path: SnoobiAsset.star,
-              size: compact ? 16 : 28,
-            ),
-          ),
-          Positioned(
-            right: compact ? 62 : 46,
-            top: compact ? 30 : 86,
-            child: _DecorationAsset(
-              path: SnoobiAsset.star,
-              size: compact ? 15 : 25,
-            ),
-          ),
-          Positioned(
-            left: compact ? 10 : 18,
-            top: compact ? 72 : 112,
-            child: _DecorationAsset(
-              path: SnoobiAsset.bubbleSingle,
-              size: compact ? 24 : 40,
-              opacity: 0.9,
-            ),
-          ),
-          Positioned(
-            right: compact ? 0 : -4,
-            bottom: compact ? -4 : 18,
-            child: _DecorationAsset(
-              path: SnoobiAsset.bubbles,
-              size: compact ? 44 : 72,
-              opacity: 0.92,
-            ),
-          ),
-          Positioned(
-            left: 0,
-            right: 0,
-            top: compact ? 20 : 54,
-            child: Center(
-              child: SizedBox(
-                height: compact ? 82 : 168,
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: _TitleStack(fontSize: titleSize),
-                ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.medical_services_outlined,
+                      color: Color(0xFFB9DEFF), size: 20),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'CLINICAL TOOLS',
+                      style: TextStyle(
+                        color: Color(0xFFB9DEFF),
+                        fontSize: 11,
+                        letterSpacing: 1.4,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-          ),
-          if (subtitle != null)
-            Positioned(
-              left: 34,
-              right: 34,
-              bottom: footer == null ? 10 : (compact ? 62 : 56),
-              child: Text(
-                subtitle!,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  fontSize: 13.5,
+              const SizedBox(height: 12),
+              Text(
+                'MICU Calculator',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: compact ? 25 : 30,
                   fontWeight: FontWeight.w800,
-                  color: Color(0xFF535353),
+                  height: 1.2,
                 ),
               ),
-            ),
-          if (footer != null)
-            Positioned(
-              left: compact ? 12 : 22,
-              right: compact ? 12 : 22,
-              bottom: compact ? 14 : 26,
-              child: footer!,
-            ),
+              const SizedBox(height: 6),
+              Text(
+                subtitle ?? '약물 주입속도 계산기',
+                style: const TextStyle(
+                  color: Color(0xFFDCEEFF),
+                  fontSize: 14,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (footer != null) ...[
+          const SizedBox(height: 10),
+          footer!,
         ],
-      ),
+      ],
     );
   }
 }
@@ -190,9 +146,14 @@ class ScallopedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return CustomPaint(
-      painter: _ScallopedPainter(color: color),
-      child: Padding(padding: padding, child: child),
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: snoobiBorder),
+      ),
+      child: child,
     );
   }
 }
@@ -220,7 +181,7 @@ class CurrentDepartmentBox extends StatelessWidget {
           constraints: const BoxConstraints(minHeight: 48),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: snoobiInk, width: 1.5),
+            border: Border.all(color: snoobiBorder),
           ),
           child: Row(
             children: [
@@ -321,7 +282,7 @@ class LabelPill extends StatelessWidget {
       decoration: BoxDecoration(
         color: snoobiCream,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: snoobiInk, width: 1),
+        border: Border.all(color: snoobiBorder),
       ),
       alignment: Alignment.center,
       child: Text(
@@ -386,6 +347,7 @@ class RateSuffix extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           const UnitLabel('mL/hr'),
+          const Text('cc/hr', style: TextStyle(fontSize: 11, color: snoobiMuted)),
           if (showWarning)
             const Padding(
               padding: EdgeInsets.only(top: 5),
@@ -417,14 +379,14 @@ class ResultBox extends StatelessWidget {
       liveRegion: true,
       label: isWarning ? '주의가 필요한 계산 결과 $value mL/hr' : '계산된 주입속도 $value mL/hr',
       child: Container(
-        constraints: const BoxConstraints(minHeight: 60),
+        constraints: const BoxConstraints(minHeight: 76),
         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
         decoration: BoxDecoration(
-          color: isWarning ? const Color(0xFFFFF0ED) : const Color(0xFFEDF8FC),
+          color: isWarning ? const Color(0xFFFFF0ED) : const Color(0xFFEAF3FC),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color:
-                isWarning ? const Color(0xFFC12828) : const Color(0xFF0F6784),
+                isWarning ? const Color(0xFFC12828) : snoobiBlue,
             width: 1.5,
           ),
         ),
@@ -434,11 +396,11 @@ class ResultBox extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 28,
+            fontSize: 34,
             fontWeight: FontWeight.w800,
             fontFeatures: const [FontFeature.tabularFigures()],
             color:
-                isWarning ? const Color(0xFFC12828) : const Color(0xFF0F6784),
+                isWarning ? const Color(0xFFC12828) : snoobiBlue,
           ),
         ),
       ),
@@ -507,7 +469,7 @@ InputDecoration rowDecoration({String? hint}) {
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
     border: roundedInputBorder(),
     enabledBorder: roundedInputBorder(),
-    focusedBorder: roundedInputBorder(color: const Color(0xFF0F6784), width: 2),
+    focusedBorder: roundedInputBorder(color: snoobiBlue, width: 2),
     errorMaxLines: 3,
   );
 }
@@ -521,7 +483,7 @@ InputDecoration editorDecoration(String label) {
     border: roundedInputBorder(radius: 10),
     enabledBorder: roundedInputBorder(radius: 10),
     focusedBorder: roundedInputBorder(
-      color: const Color(0xFF0F6784),
+      color: snoobiBlue,
       radius: 10,
       width: 2.2,
     ),
@@ -543,220 +505,6 @@ BoxDecoration roundedDecoration({required Color color, double radius = 12}) {
   return BoxDecoration(
     color: color,
     borderRadius: BorderRadius.circular(radius),
-    border: Border.all(color: snoobiInk, width: 1.5),
+    border: Border.all(color: snoobiBorder),
   );
-}
-
-class _TitleStack extends StatelessWidget {
-  const _TitleStack({required this.fontSize});
-
-  final double fontSize;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _OutlinedText(text: '스누비', color: snoobiCream, fontSize: fontSize),
-        _OutlinedText(text: '쫀득', color: snoobiBlue, fontSize: fontSize - 5),
-        _OutlinedText(text: '계산기', color: snoobiPink, fontSize: fontSize - 8),
-      ],
-    );
-  }
-}
-
-class _OutlinedText extends StatelessWidget {
-  const _OutlinedText({
-    required this.text,
-    required this.color,
-    required this.fontSize,
-  });
-
-  final String text;
-  final Color color;
-  final double fontSize;
-
-  @override
-  Widget build(BuildContext context) {
-    return Stack(
-      children: [
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.w900,
-            height: 0.98,
-            foreground: Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 4.2
-              ..strokeJoin = StrokeJoin.round
-              ..color = snoobiInk,
-          ),
-        ),
-        Text(
-          text,
-          textAlign: TextAlign.center,
-          style: TextStyle(
-            fontSize: fontSize,
-            fontWeight: FontWeight.w900,
-            color: color,
-            height: 0.98,
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _DecorationAsset extends StatelessWidget {
-  const _DecorationAsset({
-    required this.path,
-    required this.size,
-    this.opacity = 1,
-  });
-
-  final String path;
-  final double size;
-  final double opacity;
-
-  @override
-  Widget build(BuildContext context) {
-    return Opacity(
-      opacity: opacity,
-      child: Image.asset(path, width: size, height: size, fit: BoxFit.contain),
-    );
-  }
-}
-
-class _CloudPainter extends CustomPainter {
-  @override
-  void paint(Canvas canvas, Size size) {
-    final sky = Paint()..color = snoobiSky;
-    final paper = Paint()..color = snoobiPaper;
-    final stroke = Paint()
-      ..color = snoobiInk
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2.1
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    canvas.drawRect(Offset.zero & size, sky);
-
-    final cloud = Path()
-      ..moveTo(0, size.height * 0.22)
-      ..cubicTo(
-        size.width * 0.10,
-        size.height * 0.22,
-        size.width * 0.10,
-        size.height * 0.42,
-        size.width * 0.23,
-        size.height * 0.39,
-      )
-      ..cubicTo(
-        size.width * 0.32,
-        size.height * 0.30,
-        size.width * 0.40,
-        size.height * 0.36,
-        size.width * 0.48,
-        size.height * 0.43,
-      )
-      ..cubicTo(
-        size.width * 0.57,
-        size.height * 0.24,
-        size.width * 0.70,
-        size.height * 0.43,
-        size.width * 0.78,
-        size.height * 0.31,
-      )
-      ..cubicTo(
-        size.width * 0.88,
-        size.height * 0.15,
-        size.width * 0.94,
-        size.height * 0.14,
-        size.width,
-        size.height * 0.07,
-      )
-      ..lineTo(size.width, size.height)
-      ..lineTo(0, size.height)
-      ..close();
-
-    canvas.drawPath(cloud, paper);
-    canvas.drawPath(cloud, stroke);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CloudPainter oldDelegate) => false;
-}
-
-class _ScallopedPainter extends CustomPainter {
-  const _ScallopedPainter({required this.color});
-
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = _buildPath(size);
-    canvas.drawPath(path, Paint()..color = color);
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = snoobiInk
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  Path _buildPath(Size size) {
-    const step = 15.0;
-    const depth = 4.5;
-    final path = Path()..moveTo(depth, depth);
-
-    var x = depth;
-    while (x < size.width - depth) {
-      final next = math.min(x + step, size.width - depth);
-      path.quadraticBezierTo((x + next) / 2, -depth, next, depth);
-      x = next;
-    }
-
-    var y = depth;
-    while (y < size.height - depth) {
-      final next = math.min(y + step, size.height - depth);
-      path.quadraticBezierTo(
-        size.width + depth,
-        (y + next) / 2,
-        size.width - depth,
-        next,
-      );
-      y = next;
-    }
-
-    x = size.width - depth;
-    while (x > depth) {
-      final next = math.max(x - step, depth);
-      path.quadraticBezierTo(
-        (x + next) / 2,
-        size.height + depth,
-        next,
-        size.height - depth,
-      );
-      x = next;
-    }
-
-    y = size.height - depth;
-    while (y > depth) {
-      final next = math.max(y - step, depth);
-      path.quadraticBezierTo(-depth, (y + next) / 2, depth, next);
-      y = next;
-    }
-
-    path.close();
-    return path;
-  }
-
-  @override
-  bool shouldRepaint(covariant _ScallopedPainter oldDelegate) {
-    return color != oldDelegate.color;
-  }
 }

@@ -201,7 +201,7 @@ class _PickBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: snoobiCream,
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: snoobiInk, width: 1.5),
+        border: Border.all(color: snoobiBorder),
       ),
       child: const Row(
         mainAxisAlignment: MainAxisAlignment.center,
