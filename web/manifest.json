@@ -1,9 +1,9 @@
 {
-  "name": "스누비 쫀득 계산기",
-  "short_name": "쫀득 계산기",
+  "name": "MICU Calculator",
+  "short_name": "MICU Calc",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#BFE5FF",
-  "theme_color": "#BFE5FF",
+  "background_color": "#F1F6FB",
+  "theme_color": "#1766A9",
   "description": "중환자실 약물 주입 속도 계산기"
 }

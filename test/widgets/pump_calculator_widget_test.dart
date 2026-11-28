@@ -9,43 +9,27 @@ void main() {
     SharedPreferences.setMockInitialValues({});
   });
 
-  testWidgets('only MICU opens while other departments remain visibly disabled',
+  testWidgets('opens directly to calculator with no department selector',
       (tester) async {
-    await tester.pumpWidget(const JjonddeukCalculatorApp());
-    await tester.pumpAndSettle();
-
-    expect(find.text('비활성화'), findsNWidgets(3));
-    for (final label in ['SICU', 'NCU', 'EICU2']) {
-      await tester.ensureVisible(find.text(label));
-      await tester.tap(find.text(label));
-      await tester.pumpAndSettle();
-      expect(find.text('계산할 부서를 선택해 주세요'), findsOneWidget);
-      expect(find.byKey(const Key('medication-required-banner')), findsNothing);
-    }
-
-    await tester.ensureVisible(find.text('MICU'));
-    await tester.tap(find.text('MICU'));
-    await tester.pumpAndSettle();
+    await _openMicu(tester);
+    expect(find.text('계산할 부서를 선택해 주세요'), findsNothing);
+    expect(find.text('비활성화'), findsNothing);
+    expect(find.byKey(const Key('open-settings-button')), findsOneWidget);
     expect(find.byKey(const Key('medication-required-banner')), findsOneWidget);
   });
 
   for (final key in [selectedDepartmentKey, ...legacySelectedDepartmentKeys]) {
-    for (final departmentId in ['sicu', 'ncu', 'eicu2']) {
-      testWidgets('saved $departmentId in $key returns to department selection',
-          (tester) async {
-        SharedPreferences.setMockInitialValues({key: departmentId});
-        await tester.pumpWidget(const JjonddeukCalculatorApp());
-        await tester.pumpAndSettle();
-
-        expect(find.text('계산할 부서를 선택해 주세요'), findsOneWidget);
-        expect(find.text('비활성화'), findsNWidgets(3));
-        final prefs = await SharedPreferences.getInstance();
-        expect(prefs.getString(selectedDepartmentKey), isEmpty);
-      });
-    }
+    testWidgets('legacy department selection is ignored ($key)', (tester) async {
+      SharedPreferences.setMockInitialValues({key: 'sicu'});
+      await _openMicu(tester);
+      expect(find.byKey(const Key('medication-required-banner')), findsOneWidget);
+      expect(find.text('계산할 부서를 선택해 주세요'), findsNothing);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString(selectedDepartmentKey), 'micu');
+    });
   }
 
-  testWidgets('department entry requires an explicit medication selection', (
+  testWidgets('calculator requires an explicit medication selection', (
     tester,
   ) async {
     await _openMicu(tester);
@@ -187,10 +171,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.text('약물 설정 관리'), findsWidgets);
+    expect(find.text('프리셋 목록'), findsOneWidget);
     expect(find.textContaining('현재 기기에만 저장'), findsOneWidget);
-    expect(find.byKey(const Key('reset-presets-button')), findsOneWidget);
-    expect(find.text('새 계산식'), findsOneWidget);
+    expect(find.textContaining('MICU 기존 프리셋'), findsOneWidget);
+    expect(find.byKey(const Key('new-preset-button')), findsOneWidget);
   });
 
   testWidgets('calculator rows do not overflow at 320 logical pixels', (
@@ -215,15 +199,26 @@ void main() {
     expect(find.text('2.1'), findsOneWidget);
   });
 
-  testWidgets('landing cards include department descriptions', (tester) async {
-    await tester.pumpWidget(const JjonddeukCalculatorApp());
+  testWidgets('preset library can copy a bundled medication without selecting it first',
+      (tester) async {
+    await _openMicu(tester);
+    await tester.tap(find.byKey(const Key('open-settings-button')));
     await tester.pumpAndSettle();
-
-    expect(find.text('계산할 부서를 선택해 주세요'), findsOneWidget);
-    expect(find.text('내과계 중환자실'), findsOneWidget);
-    expect(find.text('외과계 중환자실'), findsOneWidget);
-    expect(find.text('응급 중환자실2'), findsOneWidget);
-    expect(find.text('신경계 중환자실'), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const Key('preset-library-search')),
+      'propofol 1g/50mL',
+    );
+    await tester.pumpAndSettle();
+    final copy = find.byTooltip('복제하여 저장');
+    expect(copy, findsOneWidget);
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
+    expect(find.text('새 프리셋 작성'), findsOneWidget);
+    expect(tester.widget<EditableText>(
+        _editableTextInside(const Key('preset-name-field'))).controller.text,
+        contains('내 프리셋'));
+    expect(find.byKey(const Key('formula-preview')), findsOneWidget);
   });
 
   testWidgets('Herben selects diltiazem and displays its Korean brand',
@@ -282,6 +277,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(lastResult, 240,
         scrollable: listScrollable, maxScrolls: 50);
+    // Both the nested list and its outer scrolling page must paint after
+    // ensureVisible before a result can receive a tap.
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(lastResult);
+    await tester.pumpAndSettle();
+    expect(lastResult.hitTestable(), findsOneWidget);
     await tester.tap(lastResult);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('selected-medication-card')), findsOneWidget);
@@ -296,10 +297,14 @@ void main() {
     await tester.ensureVisible(settings);
     await tester.tap(settings);
     await tester.pumpAndSettle();
+    final copy = find.byKey(const Key('copy-preset-button'));
+    await tester.ensureVisible(copy);
+    await tester.tap(copy);
+    await tester.pumpAndSettle();
     final aliases = find.byKey(const Key('search-aliases-field'));
     await tester.ensureVisible(aliases);
     await tester.enterText(aliases, '우리병원상품명, 추가성분명');
-    final save = find.text('선택 약물 수정');
+    final save = find.byKey(const Key('save-personal-preset-button'));
     await tester.ensureVisible(save);
     await tester.tap(save);
     await tester.pumpAndSettle();
@@ -313,8 +318,111 @@ void main() {
     expect(find.textContaining('추가성분명'), findsOneWidget);
   });
 
+  testWidgets('two personal copies persist without overwriting the source preset',
+      (tester) async {
+    await _openMicu(tester);
+    await _selectMedication(tester, 'propofol 1g/50mL');
+    final settings = find.byKey(const Key('open-settings-button'));
+    await tester.ensureVisible(settings);
+    await tester.tap(settings);
+    await tester.pumpAndSettle();
+    for (final name in ['Personal A', 'Personal B']) {
+      final copy = find.byKey(const Key('copy-preset-button'));
+      await tester.ensureVisible(copy);
+      await tester.tap(copy);
+      await tester.pumpAndSettle();
+      final nameField = _editableTextInside(const Key('preset-name-field'));
+      await tester.ensureVisible(nameField);
+      await tester.enterText(nameField, name);
+      final save = find.text('내 프리셋 저장');
+      await tester.ensureVisible(save);
+      await tester.tap(save);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.byTooltip('설정 닫기'));
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final saved = prefs.getString(storageKey)!;
+    expect(saved, contains('Personal A'));
+    expect(saved, contains('Personal B'));
+    expect(saved, contains('personal_'));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const JjonddeukCalculatorApp());
+    await tester.pumpAndSettle();
+
+    final personalList = find.byKey(const Key('open-settings-button'));
+    await tester.ensureVisible(personalList);
+    await tester.tap(personalList);
+    await tester.pumpAndSettle();
+    expect(find.text('Personal A'), findsOneWidget);
+    expect(find.text('Personal B'), findsOneWidget);
+    expect(find.text('내 프리셋 · 2개'), findsOneWidget);
+    await tester.tap(find.byTooltip('설정 닫기'));
+    await tester.pumpAndSettle();
+
+    // The search list remains usable and the original preset still exists.
+    await _selectMedication(tester, 'propofol 1g/50mL');
+    expect(find.byKey(const Key('selected-medication-card')), findsOneWidget);
+  });
+
+  testWidgets('custom preset preserves mix and non-weight hourly settings after reload',
+      (tester) async {
+    await _openMicu(tester);
+    await tester.tap(find.byKey(const Key('open-settings-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('new-preset-button')));
+    await tester.pumpAndSettle();
+
+    Future<void> enter(Key key, String value) async {
+      final field = find.byKey(key);
+      await tester.ensureVisible(field);
+      await tester.enterText(field, value);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> choose(String key, String label) async {
+      final field = find.byKey(ValueKey(key));
+      await tester.ensureVisible(field);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+    }
+
+    await enter(const Key('preset-name-field'), 'Synthetic fixture A');
+    await enter(const Key('drug-amount-field'), '10');
+    await choose('drug-unit-null', 'mg');
+    await enter(const Key('mix-fluid-field'), 'Synthetic mix note');
+    await enter(const Key('final-volume-field'), '50');
+    await choose('dose-unit-null', 'mg');
+    await choose('weight-mode-null', '체중 미사용');
+    await choose('time-mode-null', '시간당 (hr)');
+    expect(find.textContaining('목표 유지용량 (mg/hr)'), findsOneWidget);
+    final save = find.byKey(const Key('save-personal-preset-button'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
+    await tester.pumpAndSettle();
+    expect(find.text('프리셋 목록'), findsOneWidget);
+    await tester.tap(find.byTooltip('설정 닫기'));
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await _openMicu(tester);
+    await _selectMedication(tester, 'Synthetic fixture A');
+    expect(
+      tester.widget<TextFormField>(find.byKey(const Key('weight-field'))).enabled,
+      isFalse,
+    );
+    expect(find.text('Synthetic mix note'), findsOneWidget);
+    await tester.enterText(_editableTextInside(const Key('dose-field')), '2');
+    await tester.pumpAndSettle();
+    expect(find.text('10.0'), findsOneWidget);
+  });
+
   testWidgets(
-      'large text at 320 pixels keeps landing search and details readable',
+      'large text at 320 pixels keeps search and details readable',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 1100));
     tester.platformDispatcher.textScaleFactorTestValue = 1.6;
@@ -334,8 +442,6 @@ void main() {
 
 Future<void> _openMicu(WidgetTester tester) async {
   await tester.pumpWidget(const JjonddeukCalculatorApp());
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('MICU'));
   await tester.pumpAndSettle();
 }
 

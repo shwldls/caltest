@@ -91,6 +91,10 @@ List<DrugPreset>? _decodeDepartmentPresets(
   }
 
   if (departmentId == 'micu') {
+    final personal = parsedPresets
+        .where((preset) => preset.id.startsWith('personal_')).toList();
+    parsedPresets = parsedPresets
+        .where((preset) => !preset.id.startsWith('personal_')).toList();
     if (preset_data.shouldReplaceLegacyMicuPresets(parsedPresets)) {
       parsedPresets = <DrugPreset>[];
     } else {
@@ -106,6 +110,7 @@ List<DrugPreset>? _decodeDepartmentPresets(
         );
       }
     }
+    parsedPresets.addAll(personal);
   }
   if (departmentId == 'eicu2' &&
       preset_data.shouldReplaceLegacyEicu2Presets(parsedPresets)) {
