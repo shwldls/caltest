@@ -8,7 +8,6 @@ import 'shared_widgets.dart';
 
 class CalculatorSection extends StatelessWidget {
   const CalculatorSection({
-    required this.departmentLabel,
     required this.selectedPresetId,
     required this.selectedPreset,
     required this.personalPresets,
@@ -27,7 +26,6 @@ class CalculatorSection extends StatelessWidget {
     required this.onPresetSearchChanged,
     required this.onPresetSearchSelected,
     required this.onClearPresetSearch,
-    required this.onChangeDepartment,
     required this.onStartNewPatient,
     required this.onOpenSettings,
     required this.onDoseChanged,
@@ -35,7 +33,6 @@ class CalculatorSection extends StatelessWidget {
     super.key,
   });
 
-  final String departmentLabel;
   final String? selectedPresetId;
   final DrugPreset? selectedPreset;
   final List<DrugPreset> personalPresets;
@@ -54,7 +51,6 @@ class CalculatorSection extends StatelessWidget {
   final ValueChanged<String> onPresetSearchChanged;
   final ValueChanged<String> onPresetSearchSelected;
   final VoidCallback onClearPresetSearch;
-  final VoidCallback onChangeDepartment;
   final VoidCallback onStartNewPatient;
   final VoidCallback onOpenSettings;
   final VoidCallback onDoseChanged;
@@ -68,8 +64,18 @@ class CalculatorSection extends StatelessWidget {
     final rangeText = preset == null
         ? '-'
         : '${formatOptionalDose(preset.minDose, preset.doseUnit)} ~ ${formatOptionalDose(preset.maxDose, preset.doseUnit)}';
-    final mixLine =
-        preset == null ? '-' : extractMixLine(preset.note, preset.name);
+    final isPersonal = preset != null &&
+        personalPresets.any((item) => item.id == preset.id);
+    final explicitMixLine = preset?.note.split('\n').any(
+          (line) => line.trimLeft().toLowerCase().startsWith('mix'),
+        ) ?? false;
+    final mixLine = preset == null
+        ? '-'
+        : preset.mixFluid.trim().isNotEmpty
+            ? preset.mixFluid
+            : !isPersonal || explicitMixLine
+                ? extractMixLine(preset.note, preset.name)
+                : '-';
     final formulaText = preset == null
         ? '-'
         : '처방용량 × ${preset.useWeight ? '체중 × ' : ''}$timeMultiplier × '
@@ -78,42 +84,42 @@ class CalculatorSection extends StatelessWidget {
     return ThemedBoard(
       child: Column(
         children: [
-          CloudHeader(
-            titleSize: 28,
-            footer: CurrentDepartmentBox(
-              title: departmentLabel,
-              onTap: onChangeDepartment,
-            ),
-          ),
-          const HandDrawnDivider(),
-          Row(
+          const CloudHeader(titleSize: 28),
+          const SizedBox(height: 14),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              const Expanded(
-                child: Text(
-                  '환자가 바뀌면 이전 체중을 지워 주세요.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    height: 1.5,
-                    fontWeight: FontWeight.w500,
-                    color: snoobiMuted,
-                  ),
-                ),
+              FilledButton.icon(
+                key: const Key('open-settings-button'),
+                onPressed: onOpenSettings,
+                icon: const Icon(Icons.bookmarks_outlined, size: 18),
+                label: const Text('프리셋 보기'),
+                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
               ),
-              const SizedBox(width: 10),
               OutlinedButton.icon(
                 key: const Key('new-patient-button'),
                 onPressed: onStartNewPatient,
                 style: OutlinedButton.styleFrom(
                   minimumSize: const Size(0, 48),
                   foregroundColor: snoobiInk,
-                  side: const BorderSide(color: snoobiInk, width: 1.4),
+                  side: const BorderSide(color: snoobiBorder),
                 ),
                 icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
                 label: const Text('새 환자 시작'),
               ),
             ],
           ),
-          const SizedBox(height: 14),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: const Text(
+              '환자가 바뀌면 이전 체중을 지워 주세요.',
+              style: TextStyle(fontSize: 12, height: 1.5, color: snoobiMuted),
+            ),
+          ),
+          const HandDrawnDivider(),
           Form(
             key: calculatorFormKey,
             child: Column(
@@ -174,32 +180,13 @@ class CalculatorSection extends StatelessWidget {
                     onSelected: onPresetSearchSelected,
                   ),
                 ],
-                if (personalPresets.isNotEmpty && !showPresetSearchResults)
-                  ExpansionTile(
-                    key: const Key('personal-presets-tile'),
-                    tilePadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.bookmark_outline, color: snoobiBlue),
-                    title: Text(
-                      '내 프리셋 ${personalPresets.length}개',
-                      style: const TextStyle(
-                          fontSize: 14, fontWeight: FontWeight.w700, color: snoobiInk),
-                    ),
-                    children: [
-                      for (final item in personalPresets)
-                        _PresetSearchResultTile(
-                          preset: item,
-                          selected: item.id == selectedPresetId,
-                          onTap: () => onPresetSearchSelected(item.id),
-                        ),
-                    ],
-                  ),
                 const SizedBox(height: 12),
                 if (preset == null)
                   const _MedicationRequiredBanner()
                 else
                   _SelectedMedicationCard(
                     preset: preset,
-                    isPersonal: personalPresets.any((item) => item.id == preset.id),
+                    isPersonal: isPersonal,
                   ),
                 const SizedBox(height: 8),
                 CalculatorRow(
@@ -290,26 +277,13 @@ class CalculatorSection extends StatelessWidget {
                     mixLine: mixLine,
                     rangeText: rangeText,
                     formulaText: formulaText,
-                    additionalNote: extractAdditionalNote(preset.note),
+                    additionalNote: isPersonal ? preset.note : extractAdditionalNote(preset.note),
                   ),
                 ],
               ],
             ),
           ),
-          const SizedBox(height: 18),
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton.icon(
-              key: const Key('open-settings-button'),
-              onPressed: onOpenSettings,
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 48),
-                foregroundColor: snoobiInk,
-              ),
-              icon: const Icon(Icons.settings_rounded, size: 18),
-              label: const Text('내 프리셋 · 약물 설정 관리'),
-            ),
-          ),
+
         ],
       ),
     );

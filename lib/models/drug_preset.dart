@@ -30,6 +30,7 @@ class DrugPreset {
     required this.timeUnit,
     required this.useWeight,
     required this.note,
+    this.mixFluid = '',
     this.minDose,
     this.maxDose,
     this.rateIncrementMlPerHr = 0.1,
@@ -47,6 +48,7 @@ class DrugPreset {
   final String timeUnit;
   final bool useWeight;
   final String note;
+  final String mixFluid;
   final double rateIncrementMlPerHr;
   final List<String> searchAliases;
 
@@ -63,6 +65,7 @@ class DrugPreset {
       timeUnit: timeUnit,
       useWeight: useWeight,
       note: note,
+      mixFluid: mixFluid,
       rateIncrementMlPerHr: rateIncrementMlPerHr,
       searchAliases: List.of(searchAliases),
     );
@@ -81,6 +84,7 @@ class DrugPreset {
       'timeUnit': timeUnit,
       'useWeight': useWeight,
       'note': note,
+      'mixFluid': mixFluid,
       'rateIncrementMlPerHr': rateIncrementMlPerHr,
       'searchAliases': searchAliases,
     };
@@ -101,6 +105,7 @@ class DrugPreset {
       timeUnit: (json['timeUnit'] as String?) ?? '',
       useWeight: (json['useWeight'] as bool?) ?? true,
       note: (json['note'] as String?) ?? '',
+      mixFluid: (json['mixFluid'] as String?) ?? '',
       rateIncrementMlPerHr:
           ((json['rateIncrementMlPerHr'] as num?) ?? 0.1).toDouble(),
       searchAliases:
@@ -121,6 +126,7 @@ class DrugPreset {
         json['volumeMl'] is! num ||
         json['useWeight'] is! bool ||
         (json['id'] != null && json['id'] is! String) ||
+        (json['mixFluid'] != null && json['mixFluid'] is! String) ||
         (json['minDose'] != null && json['minDose'] is! num) ||
         (json['maxDose'] != null && json['maxDose'] is! num) ||
         (json['searchAliases'] != null &&

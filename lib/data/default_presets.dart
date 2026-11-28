@@ -29,6 +29,7 @@ List<DrugPreset> ensureUniquePresetIds(List<DrugPreset> presets) {
       timeUnit: preset.timeUnit,
       useWeight: preset.useWeight,
       note: preset.note,
+      mixFluid: preset.mixFluid,
       rateIncrementMlPerHr: preset.rateIncrementMlPerHr,
       searchAliases: List.of(preset.searchAliases),
     );
@@ -132,6 +133,7 @@ List<DrugPreset> replaceLegacyMicuPropofolLabel(List<DrugPreset> presets) {
       timeUnit: preset.timeUnit,
       useWeight: preset.useWeight,
       note: preset.note,
+      mixFluid: preset.mixFluid,
       rateIncrementMlPerHr: preset.rateIncrementMlPerHr,
       searchAliases: List.of(preset.searchAliases),
     );
