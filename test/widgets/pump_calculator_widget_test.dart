@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:micudrugtest/data/default_presets.dart';
@@ -173,8 +175,30 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.text('프리셋 목록'), findsOneWidget);
     expect(find.textContaining('현재 기기에만 저장'), findsOneWidget);
-    expect(find.textContaining('MICU 기존 프리셋'), findsOneWidget);
-    expect(find.byKey(const Key('new-preset-button')), findsOneWidget);
+    expect(find.text('MICU 프리셋'), findsOneWidget);
+    expect(find.byKey(const Key('new-collection-button')), findsOneWidget);
+    expect(find.byTooltip('복제하여 저장'), findsNothing);
+  });
+
+  testWidgets('previously saved individual presets move into a recoverable personal group',
+      (tester) async {
+    final original = defaultDepartments.first.presets.first.toJson();
+    SharedPreferences.setMockInitialValues({
+      storageKey: jsonEncode({
+        'micu': [
+          {...original, 'id': 'personal_legacy_test', 'name': 'Recovered custom fixture'},
+        ],
+      }),
+    });
+    await _openMicu(tester);
+    await tester.tap(find.byKey(const Key('open-settings-button')));
+    await tester.pumpAndSettle();
+    expect(find.text('내 프리셋'), findsOneWidget);
+    expect(find.text('Recovered custom fixture'), findsNothing);
+    await tester.tap(find.text('내 프리셋'));
+    await tester.pumpAndSettle();
+    expect(find.text('Recovered custom fixture'), findsOneWidget);
+    expect(find.text('약물 1개'), findsOneWidget);
   });
 
   testWidgets('calculator rows do not overflow at 320 logical pixels', (
@@ -214,10 +238,13 @@ void main() {
     await tester.ensureVisible(copy);
     await tester.tap(copy);
     await tester.pumpAndSettle();
-    expect(find.text('새 프리셋 작성'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('collection-name-field')), 'Copy group');
+    await tester.tap(find.byKey(const Key('create-collection-confirm')));
+    await tester.pumpAndSettle();
+    expect(find.text('약물 프리셋 추가'), findsOneWidget);
     expect(tester.widget<EditableText>(
         _editableTextInside(const Key('preset-name-field'))).controller.text,
-        contains('내 프리셋'));
+        contains('propofol'));
     expect(find.byKey(const Key('formula-preview')), findsOneWidget);
   });
 
@@ -297,10 +324,8 @@ void main() {
     await tester.ensureVisible(settings);
     await tester.tap(settings);
     await tester.pumpAndSettle();
-    final copy = find.byKey(const Key('copy-preset-button'));
-    await tester.ensureVisible(copy);
-    await tester.tap(copy);
-    await tester.pumpAndSettle();
+    await _createGroup(tester, 'Alias group');
+    await _copyFromGroup(tester, 'Alias group');
     final aliases = find.byKey(const Key('search-aliases-field'));
     await tester.ensureVisible(aliases);
     await tester.enterText(aliases, '우리병원상품명, 추가성분명');
@@ -326,11 +351,9 @@ void main() {
     await tester.ensureVisible(settings);
     await tester.tap(settings);
     await tester.pumpAndSettle();
+    await _createGroup(tester, 'My ICU');
     for (final name in ['Personal A', 'Personal B']) {
-      final copy = find.byKey(const Key('copy-preset-button'));
-      await tester.ensureVisible(copy);
-      await tester.tap(copy);
-      await tester.pumpAndSettle();
+      await _copyFromGroup(tester, 'My ICU');
       final nameField = _editableTextInside(const Key('preset-name-field'));
       await tester.ensureVisible(nameField);
       await tester.enterText(nameField, name);
@@ -339,6 +362,7 @@ void main() {
       await tester.tap(save);
       await tester.pumpAndSettle();
     }
+    await _createGroup(tester, 'Other ICU');
     await tester.tap(find.byTooltip('설정 닫기'));
     await tester.pumpAndSettle();
 
@@ -356,9 +380,15 @@ void main() {
     await tester.ensureVisible(personalList);
     await tester.tap(personalList);
     await tester.pumpAndSettle();
+    expect(find.text('My ICU'), findsOneWidget);
+    expect(find.text('Other ICU'), findsOneWidget);
+    expect(find.text('Personal A'), findsNothing);
+    expect(find.text('Personal B'), findsNothing);
+    await tester.tap(find.text('My ICU'));
+    await tester.pumpAndSettle();
     expect(find.text('Personal A'), findsOneWidget);
     expect(find.text('Personal B'), findsOneWidget);
-    expect(find.text('내 프리셋 · 2개'), findsOneWidget);
+    expect(find.text('약물 2개'), findsOneWidget);
     await tester.tap(find.byTooltip('설정 닫기'));
     await tester.pumpAndSettle();
 
@@ -372,7 +402,12 @@ void main() {
     await _openMicu(tester);
     await tester.tap(find.byKey(const Key('open-settings-button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('new-preset-button')));
+    await _createGroup(tester, 'Custom group');
+    final add = find.descendant(
+        of: find.ancestor(of: find.text('Custom group'), matching: find.byType(ExpansionTile)),
+        matching: find.text('직접 작성'));
+    await tester.ensureVisible(add);
+    await tester.tap(add);
     await tester.pumpAndSettle();
 
     Future<void> enter(Key key, String value) async {
@@ -438,6 +473,32 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
   });
+}
+
+Future<void> _createGroup(WidgetTester tester, String name) async {
+  final create = find.byKey(const Key('new-collection-button'));
+  await tester.ensureVisible(create);
+  await tester.tap(create);
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const Key('collection-name-field')), name);
+  await tester.tap(find.byKey(const Key('create-collection-confirm')));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _copyFromGroup(WidgetTester tester, String name) async {
+  final group = find.ancestor(of: find.text(name), matching: find.byType(ExpansionTile));
+  final add = find.descendant(of: group, matching: find.text('기존 약물 추가'));
+  await tester.ensureVisible(add);
+  await tester.tap(add);
+  await tester.pumpAndSettle();
+  await tester.enterText(find.byKey(const Key('source-drug-search')), 'propofol 1g/50mL');
+  await tester.pumpAndSettle();
+  final source = find.byWidgetPredicate((widget) => widget.key is ValueKey<String> &&
+      (widget.key! as ValueKey<String>).value.startsWith('source-preset-'));
+  expect(source, findsOneWidget);
+  await tester.ensureVisible(source);
+  await tester.tap(source);
+  await tester.pumpAndSettle();
 }
 
 Future<void> _openMicu(WidgetTester tester) async {
