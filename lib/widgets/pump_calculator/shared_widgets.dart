@@ -391,16 +391,18 @@ class ResultBox extends StatelessWidget {
           ),
         ),
         alignment: Alignment.centerLeft,
-        child: Text(
-          value,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 34,
-            fontWeight: FontWeight.w800,
-            fontFeatures: const [FontFeature.tabularFigures()],
-            color:
-                isWarning ? const Color(0xFFC12828) : snoobiBlue,
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 34,
+              fontWeight: FontWeight.w800,
+              fontFeatures: const [FontFeature.tabularFigures()],
+              color: isWarning ? const Color(0xFFC12828) : snoobiBlue,
+            ),
           ),
         ),
       ),

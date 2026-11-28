@@ -282,6 +282,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(lastResult, 240,
         scrollable: listScrollable, maxScrolls: 50);
+    // Both the nested list and its outer scrolling page must paint after
+    // ensureVisible before a result can receive a tap.
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(lastResult);
+    await tester.pumpAndSettle();
+    expect(lastResult.hitTestable(), findsOneWidget);
     await tester.tap(lastResult);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('selected-medication-card')), findsOneWidget);
