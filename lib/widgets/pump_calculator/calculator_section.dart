@@ -11,6 +11,7 @@ class CalculatorSection extends StatelessWidget {
     required this.selectedPresetId,
     required this.selectedPreset,
     required this.personalPresets,
+    required this.presetGroupLabels,
     required this.doseController,
     required this.weightController,
     required this.resultValue,
@@ -36,6 +37,7 @@ class CalculatorSection extends StatelessWidget {
   final String? selectedPresetId;
   final DrugPreset? selectedPreset;
   final List<DrugPreset> personalPresets;
+  final Map<String, String> presetGroupLabels;
   final TextEditingController doseController;
   final TextEditingController weightController;
   final String resultValue;
@@ -176,6 +178,7 @@ class CalculatorSection extends StatelessWidget {
                   const SizedBox(height: 10),
                   _PresetSearchResults(
                     results: presetSearchResults,
+                    groupLabels: presetGroupLabels,
                     selectedPresetId: selectedPresetId,
                     onSelected: onPresetSearchSelected,
                   ),
@@ -186,7 +189,7 @@ class CalculatorSection extends StatelessWidget {
                 else
                   _SelectedMedicationCard(
                     preset: preset,
-                    isPersonal: isPersonal,
+                    groupLabel: presetGroupLabels[preset.id] ?? 'MICU 프리셋',
                   ),
                 const SizedBox(height: 8),
                 CalculatorRow(
@@ -334,10 +337,10 @@ class _MedicationRequiredBanner extends StatelessWidget {
 }
 
 class _SelectedMedicationCard extends StatelessWidget {
-  const _SelectedMedicationCard({required this.preset, required this.isPersonal});
+  const _SelectedMedicationCard({required this.preset, required this.groupLabel});
 
   final DrugPreset preset;
-  final bool isPersonal;
+  final String groupLabel;
 
   @override
   Widget build(BuildContext context) {
@@ -360,7 +363,7 @@ class _SelectedMedicationCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              isPersonal ? '선택 약물 · 내 프리셋' : '선택 약물',
+              '선택 약물 · $groupLabel',
               style: const TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w800,
@@ -454,11 +457,13 @@ class ResultStatusBanner extends StatelessWidget {
 class _PresetSearchResults extends StatelessWidget {
   const _PresetSearchResults({
     required this.results,
+    required this.groupLabels,
     required this.selectedPresetId,
     required this.onSelected,
   });
 
   final List<DrugPreset> results;
+  final Map<String, String> groupLabels;
   final String? selectedPresetId;
   final ValueChanged<String> onSelected;
 
@@ -509,6 +514,7 @@ class _PresetSearchResults extends StatelessWidget {
                   final preset = results[index];
                   return _PresetSearchResultTile(
                     preset: preset,
+                    groupLabel: groupLabels[preset.id] ?? 'MICU 프리셋',
                     selected: preset.id == selectedPresetId,
                     onTap: () => onSelected(preset.id),
                   );
@@ -534,11 +540,13 @@ class _PresetSearchResults extends StatelessWidget {
 class _PresetSearchResultTile extends StatelessWidget {
   const _PresetSearchResultTile({
     required this.preset,
+    required this.groupLabel,
     required this.selected,
     required this.onTap,
   });
 
   final DrugPreset preset;
+  final String groupLabel;
   final bool selected;
   final VoidCallback onTap;
 
@@ -568,6 +576,9 @@ class _PresetSearchResultTile extends StatelessWidget {
                         color: snoobiInk,
                       ),
                     ),
+                    Text(groupLabel, style: const TextStyle(
+                      fontSize: 12, fontWeight: FontWeight.w600, color: snoobiBlue,
+                    )),
                     _DrugAlternateNames(preset: preset),
                     const SizedBox(height: 8),
                     Text(

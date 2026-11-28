@@ -15,6 +15,7 @@ import 'widgets/pump_calculator/shared_widgets.dart';
 
 const storageKey = 'icu_infusion_presets_by_department_v3';
 const selectedDepartmentKey = 'icu_selected_department_v2';
+const presetCollectionsKey = 'icu_preset_collections_v1';
 const legacyStorageKeys = [
   'icu_infusion_presets_by_department_v2',
   'icu_infusion_presets_by_department_v1',
@@ -84,6 +85,11 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
   DoseAmountUnit? _editorDoseAmountUnit;
   DoseAmountUnit? _editorDrugAmountUnit;
   String? _editingPresetId;
+  String? _editingCollectionId;
+  final Map<String, String> _collectionNames = {};
+  final Map<String, String> _collectionByPresetId = {};
+  static const _micuCollectionId = 'bundled_micu';
+  static const _legacyCollectionId = 'legacy_personal';
   bool _isLoading = true;
   String? _selectedTimeUnit;
   String _presetSearchQuery = '';
@@ -132,6 +138,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
       _presetsByDepartment[_departmentId] = _mergeMicuPresets(
         mergedMap[_departmentId] ?? const [],
       );
+      _restoreCollections(prefs.getString(presetCollectionsKey));
       _selectedPresetId = null;
       _isLoading = false;
     });
@@ -151,6 +158,10 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
         ),
       ),
     );
+    await prefs.setString(presetCollectionsKey, jsonEncode({
+      'names': _collectionNames,
+      'membership': _collectionByPresetId,
+    }));
     await removeLegacyKeys(prefs, legacySelectedDepartmentKeys);
     await removeLegacyKeys(prefs, legacyStorageKeys);
   }
@@ -198,6 +209,136 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
 
   List<DrugPreset> get _micuPresets =>
       _currentPresets.where((preset) => !preset.id.startsWith('personal_')).toList();
+
+  void _restoreCollections(String? raw) {
+    _collectionNames.clear();
+    _collectionByPresetId.clear();
+    try {
+      final decoded = raw == null ? null : jsonDecode(raw);
+      if (decoded is Map) {
+        final names = decoded['names'];
+        if (names is Map) {
+          for (final entry in names.entries) {
+            if (entry.key is String && entry.value is String &&
+                entry.key != _micuCollectionId &&
+                (entry.value as String).trim().isNotEmpty) {
+              _collectionNames[entry.key as String] = (entry.value as String).trim();
+            }
+          }
+        }
+        final membership = decoded['membership'];
+        if (membership is Map) {
+          for (final preset in _personalPresets) {
+            final id = membership[preset.id];
+            if (id is String && _collectionNames.containsKey(id)) {
+              _collectionByPresetId[preset.id] = id;
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // Recover the medications even if old collection metadata is malformed.
+    }
+    for (final preset in _personalPresets) {
+      if (!_collectionByPresetId.containsKey(preset.id)) {
+        final defaultGroup = _collectionNames.entries
+            .where((entry) => entry.value == '내 프리셋')
+            .firstOrNull?.key ?? _legacyCollectionId;
+        _collectionNames.putIfAbsent(defaultGroup, () => '내 프리셋');
+        _collectionByPresetId[preset.id] = defaultGroup;
+      }
+    }
+  }
+
+  List<DrugPreset> _presetsInCollection(String id) => id == _micuCollectionId
+      ? _micuPresets
+      : _personalPresets.where((preset) => _collectionByPresetId[preset.id] == id).toList();
+
+  String _collectionName(String id) => id == _micuCollectionId
+      ? 'MICU 프리셋'
+      : _collectionNames[id] ?? '내 프리셋';
+
+  String _presetCollectionName(DrugPreset preset) =>
+      _collectionName(_collectionByPresetId[preset.id] ?? _micuCollectionId);
+
+  Future<String?> _createCollection(BuildContext sheetContext) async {
+    final formKey = GlobalKey<FormState>();
+    String name = '';
+    final result = await showDialog<String>(
+      context: sheetContext,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('새 프리셋 묶음'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            key: const Key('collection-name-field'),
+            autofocus: true,
+            decoration: editorDecoration('프리셋 이름'),
+            onChanged: (value) => name = value.trim(),
+            validator: (value) {
+              final label = value?.trim() ?? '';
+              if (label.isEmpty) return '프리셋 이름을 입력해 주세요.';
+              if (label.toLowerCase() == 'micu 프리셋' ||
+                  _collectionNames.values.any((item) => item.toLowerCase() == label.toLowerCase())) {
+                return '이미 사용 중인 이름입니다.';
+              }
+              return null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('취소')),
+          FilledButton(
+            key: const Key('create-collection-confirm'),
+            onPressed: () {
+              if (formKey.currentState!.validate()) {
+                Navigator.pop(dialogContext, name);
+              }
+            },
+            child: const Text('만들기'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return null;
+    final id = 'collection_${uniqueId()}';
+    setState(() => _collectionNames[id] = result);
+    await _saveState();
+    return id;
+  }
+
+  Future<String?> _selectCopyCollection(BuildContext sheetContext) async {
+    if (_collectionNames.isEmpty) return _createCollection(sheetContext);
+    final selected = await showDialog<String>(
+      context: sheetContext,
+      builder: (context) => AlertDialog(
+        title: const Text('추가할 프리셋 묶음 선택'),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final entry in _collectionNames.entries)
+                  ListTile(
+                    title: Text(entry.value),
+                    onTap: () => Navigator.pop(context, entry.key),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: const Text('취소')),
+          FilledButton(onPressed: () => Navigator.pop(context, '__new__'), child: const Text('새 묶음')),
+        ],
+      ),
+    );
+    if (selected == '__new__' && sheetContext.mounted) {
+      return _createCollection(sheetContext);
+    }
+    return selected;
+  }
 
   DrugPreset? get _selectedPreset {
     for (final preset in _currentPresets) {
@@ -256,13 +397,15 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
     FocusManager.instance.primaryFocus?.unfocus();
   }
 
-  void _populateEditor(DrugPreset? preset, {bool copy = false}) {
+  void _populateEditor(DrugPreset? preset, {required String collectionId, bool copy = false}) {
+    _editingCollectionId = collectionId;
     _editingPresetId = copy ? null : preset?.id;
-    _nameController.text = preset == null
-        ? ''
-        : copy
-            ? '${preset.name} (내 프리셋)'
-            : preset.name;
+    _nameController.text = preset?.name ?? '';
+    if (copy && preset != null && _presetsInCollection(collectionId).any(
+      (item) => item.name.trim().toLowerCase() == preset.name.trim().toLowerCase(),
+    )) {
+      _nameController.text = '${preset.name} (복제)';
+    }
     _searchAliasesController.text = preset?.searchAliases.join(', ') ?? '';
     _minDoseController.text = preset?.minDose?.toString() ?? '';
     _maxDoseController.text = preset?.maxDose?.toString() ?? '';
@@ -382,10 +525,15 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
       _showSnackBar('필수 단위와 수치를 모두 확인해 주세요.');
       return false;
     }
-    if (_currentPresets.any((item) =>
+    final collectionId = _editingCollectionId;
+    if (collectionId == null || !_collectionNames.containsKey(collectionId)) {
+      _showSnackBar('저장할 프리셋 묶음을 먼저 선택해 주세요.');
+      return false;
+    }
+    if (_presetsInCollection(collectionId).any((item) =>
         item.id != _editingPresetId &&
         item.name.trim().toLowerCase() == presetName.toLowerCase())) {
-      _showSnackBar('기존 이름과 구별되는 프리셋 이름을 입력해 주세요.');
+      _showSnackBar('이 묶음 안에서 구별되는 약물 이름을 입력해 주세요.');
       return false;
     }
     if (_editingPresetId != null &&
@@ -430,6 +578,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
     final updated = upsertPreset(_currentPresets, preset);
     setState(() {
       _presetsByDepartment[_departmentId] = updated;
+      _collectionByPresetId[preset.id] = collectionId;
       _selectedPresetId = preset.id;
       _clearPresetSearchState();
       _doseController.clear();
@@ -452,6 +601,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
     setState(() {
       _presetsByDepartment[_departmentId] = _currentPresets
           .where((item) => item.id != preset.id).toList();
+      _collectionByPresetId.remove(preset.id);
       if (_selectedPresetId == preset.id) {
         _selectedPresetId = null;
         _doseController.clear();
@@ -464,12 +614,14 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
   Future<void> _resetPersonalPresets() async {
     final confirmed = await _confirm(
       title: '내 프리셋 초기화',
-      message: '직접 만들거나 복제한 프리셋을 모두 삭제할까요? 기존 MICU 약물은 유지됩니다.',
+      message: '개인 프리셋 묶음과 그 안에 저장한 약물을 모두 삭제할까요? 기존 MICU 약물은 유지됩니다.',
     );
     if (!confirmed || !mounted) return;
     setState(() {
       _presetsByDepartment[_departmentId] =
           _bundledPresets.map((preset) => preset.copy()).toList();
+      _collectionNames.clear();
+      _collectionByPresetId.clear();
       _selectedPresetId = null;
       _doseController.clear();
       _weightController.clear();
@@ -528,6 +680,9 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                 selectedPresetId: _selectedPresetId,
                 selectedPreset: _selectedPreset,
                 personalPresets: _personalPresets,
+                presetGroupLabels: {
+                  for (final preset in _currentPresets) preset.id: _presetCollectionName(preset),
+                },
                 doseController: _doseController,
                 weightController: _weightController,
                 resultValue: _resultValue,
@@ -568,8 +723,11 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
 
   Future<void> _showPresetManager() async {
     FocusManager.instance.primaryFocus?.unfocus();
-    var editorOpen = false;
+    var mode = 'list';
     var query = '';
+    var sourceQuery = '';
+    String? sourceCollectionId;
+    final expanded = <String>{};
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -577,17 +735,111 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
       backgroundColor: snoobiPaper,
       builder: (sheetContext) => StatefulBuilder(
         builder: (context, refreshSheet) {
-          void openEditor(DrugPreset? preset, {bool copy = false}) {
-            _populateEditor(preset, copy: copy);
-            refreshSheet(() => editorOpen = true);
+          void openEditor(DrugPreset? preset, String groupId, {bool copy = false}) {
+            _populateEditor(preset, collectionId: groupId, copy: copy);
+            expanded.add(groupId);
+            refreshSheet(() => mode = 'editor');
           }
 
           void showList() {
-            refreshSheet(() => editorOpen = false);
+            refreshSheet(() {
+              mode = 'list';
+              query = '';
+            });
           }
 
-          final personal = searchDrugPresets(_personalPresets, query);
-          final micu = searchDrugPresets(_micuPresets, query);
+          void openSource(String groupId) {
+            sourceCollectionId = groupId;
+            refreshSheet(() {
+              mode = 'source';
+              sourceQuery = '';
+            });
+          }
+
+          Future<void> copyToCollection(DrugPreset preset) async {
+            final groupId = await _selectCopyCollection(sheetContext);
+            if (groupId != null && sheetContext.mounted) {
+              openEditor(preset, groupId, copy: true);
+            }
+          }
+
+          Widget collectionCard(String groupId) {
+            final name = _collectionName(groupId);
+            final all = _presetsInCollection(groupId);
+            final matches = query.trim().isEmpty ||
+                    name.toLowerCase().contains(query.trim().toLowerCase())
+                ? all
+                : searchDrugPresets(all, query);
+            if (query.trim().isNotEmpty && matches.isEmpty &&
+                !name.toLowerCase().contains(query.trim().toLowerCase())) {
+              return const SizedBox.shrink();
+            }
+            final isMicu = groupId == _micuCollectionId;
+            return Card(
+              elevation: 0,
+              color: snoobiSky,
+              margin: const EdgeInsets.only(bottom: 10),
+              child: ExpansionTile(
+                key: ValueKey('collection-$groupId-${query.trim().isNotEmpty}'),
+                initiallyExpanded: expanded.contains(groupId) || query.trim().isNotEmpty,
+                onExpansionChanged: (open) {
+                  if (open) {
+                    expanded.add(groupId);
+                  } else {
+                    expanded.remove(groupId);
+                  }
+                },
+                leading: Icon(isMicu ? Icons.local_hospital_outlined : Icons.folder_outlined,
+                    color: snoobiBlue),
+                title: Text(name, style: const TextStyle(fontWeight: FontWeight.w800, color: snoobiInk)),
+                subtitle: Text('약물 ${all.length}개${isMicu ? ' · 기본 제공' : ''}'),
+                tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: [
+                  if (!isMicu) ...[
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        FilledButton.icon(
+                          key: ValueKey('add-existing-$groupId'),
+                          onPressed: () => openSource(groupId),
+                          icon: const Icon(Icons.playlist_add_rounded, size: 17),
+                          label: const Text('기존 약물 추가'),
+                        ),
+                        OutlinedButton.icon(
+                          key: ValueKey('add-custom-$groupId'),
+                          onPressed: () => openEditor(null, groupId),
+                          icon: const Icon(Icons.edit_outlined, size: 17),
+                          label: const Text('직접 작성'),
+                        ),
+                      ],
+                    ),
+                    if (all.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: Text('아직 약물이 없습니다. 원하는 약물을 하나씩 추가하세요.'),
+                      ),
+                  ],
+                  for (final preset in matches)
+                    _presetLibraryTile(
+                      preset,
+                      onSelect: () {
+                        _changeSelectedPreset(preset.id);
+                        Navigator.pop(sheetContext);
+                      },
+                      onCopy: () => copyToCollection(preset),
+                      onEdit: isMicu ? null : () => openEditor(preset, groupId),
+                      onDelete: isMicu ? null : () async {
+                        await _deletePersonalPreset(preset);
+                        if (sheetContext.mounted) refreshSheet(() {});
+                      },
+                    ),
+                ],
+              ),
+            );
+          }
+
           return FractionallySizedBox(
             heightFactor: 0.94,
             child: Column(
@@ -596,7 +848,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                   padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
                   child: Row(
                     children: [
-                      if (editorOpen)
+                      if (mode != 'list')
                         IconButton(
                           tooltip: '프리셋 목록으로',
                           onPressed: showList,
@@ -604,9 +856,9 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                         ),
                       Expanded(
                         child: Text(
-                          editorOpen
-                              ? (_isCreatingPreset ? '새 프리셋 작성' : '내 프리셋 수정')
-                              : '프리셋 목록',
+                          mode == 'editor'
+                              ? (_isCreatingPreset ? '약물 프리셋 추가' : '약물 프리셋 수정')
+                              : mode == 'source' ? '추가할 약물 선택' : '프리셋 목록',
                           style: const TextStyle(
                               fontSize: 20, fontWeight: FontWeight.w800, color: snoobiInk),
                         ),
@@ -622,106 +874,100 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                 const Divider(height: 1),
                 Expanded(
                   child: SingleChildScrollView(
-                    key: ValueKey(editorOpen),
+                    key: ValueKey(mode),
                     padding: EdgeInsets.fromLTRB(
                         16, 16, 16, 24 + MediaQuery.viewInsetsOf(context).bottom),
-                    child: editorOpen
+                    child: mode == 'editor'
                         ? _buildPresetEditor(
                             sheetContext: sheetContext,
                             refreshSheet: refreshSheet,
                             onSaved: showList,
                           )
-                        : Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const Text(
-                                '기존 MICU 프리셋과 내가 저장한 프리셋을 선택하거나 관리할 수 있습니다.',
-                                style: TextStyle(color: snoobiMuted, height: 1.5),
-                              ),
-                              const SizedBox(height: 12),
-                              FilledButton.icon(
-                                key: const Key('new-preset-button'),
-                                onPressed: () => openEditor(null),
-                                icon: const Icon(Icons.add_rounded),
-                                label: const Text('새 프리셋 직접 작성'),
-                              ),
-                              if (_selectedPreset != null)
-                                OutlinedButton.icon(
-                                  key: const Key('copy-preset-button'),
-                                  onPressed: () => openEditor(_selectedPreset, copy: true),
-                                  icon: const Icon(Icons.content_copy_rounded),
-                                  label: const Text('현재 선택 약물 복제'),
-                                ),
-                              const SizedBox(height: 12),
-                              TextFormField(
-                                initialValue: query,
-                                key: const Key('preset-library-search'),
-                                decoration: rowDecoration(hint: '프리셋 이름 또는 약물 검색')
-                                    .copyWith(prefixIcon: const Icon(Icons.search_rounded)),
-                                onChanged: (value) => refreshSheet(() => query = value),
-                              ),
-                              const SizedBox(height: 18),
-                              _presetGroupHeading('내 프리셋', personal.length),
-                              const SizedBox(height: 6),
-                              const Text(
-                                '이 브라우저의 현재 기기에만 저장됩니다. 환자 체중과 용량은 저장하지 않습니다.',
-                                style: TextStyle(color: snoobiMuted, fontSize: 12, height: 1.5),
-                              ),
-                              if (personal.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 14),
-                                  child: Text('저장된 프리셋이 없습니다. 기존 약물을 복제하거나 직접 작성하세요.'),
-                                )
-                              else
-                                for (final preset in personal)
-                                  _presetLibraryTile(
-                                    preset,
-                                    onSelect: () {
-                                      _changeSelectedPreset(preset.id);
-                                      Navigator.pop(sheetContext);
-                                    },
-                                    onCopy: () => openEditor(preset, copy: true),
-                                    onEdit: () => openEditor(preset),
-                                    onDelete: () async {
-                                      await _deletePersonalPreset(preset);
-                                      if (sheetContext.mounted) refreshSheet(() {});
-                                    },
+                        : mode == 'source'
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text('저장할 묶음: ${_collectionName(sourceCollectionId!)}',
+                                      style: const TextStyle(color: snoobiInk, fontWeight: FontWeight.w700)),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    key: const Key('source-drug-search'),
+                                    initialValue: sourceQuery,
+                                    decoration: rowDecoration(hint: '상품명 또는 성분명 검색')
+                                        .copyWith(prefixIcon: const Icon(Icons.search_rounded)),
+                                    onChanged: (value) => refreshSheet(() => sourceQuery = value),
                                   ),
-                              const SizedBox(height: 20),
-                              _presetGroupHeading('MICU 기존 프리셋', micu.length),
-                              const SizedBox(height: 6),
-                              const Text(
-                                '약물명을 누르면 계산에 사용하고, 복제를 누르면 개인 설정을 만들 수 있습니다.',
-                                style: TextStyle(color: snoobiMuted, fontSize: 12, height: 1.5),
+                                  const SizedBox(height: 10),
+                                  for (final preset in searchDrugPresets(_currentPresets, sourceQuery))
+                                    Card(
+                                      key: ValueKey('source-preset-${preset.id}'),
+                                      elevation: 0,
+                                      color: snoobiSky,
+                                      child: ListTile(
+                                        title: Text(preset.name),
+                                        subtitle: Text('${_presetCollectionName(preset)} · ${reservoirSummary(
+                                          drugAmount: preset.drugAmount,
+                                          drugUnit: preset.drugUnit,
+                                          volumeMl: preset.volumeMl,
+                                          doseUnit: preset.doseUnit,
+                                        )}'),
+                                        trailing: const Icon(Icons.add_circle_outline),
+                                        onTap: () => openEditor(preset, sourceCollectionId!, copy: true),
+                                      ),
+                                    ),
+                                ],
+                              )
+                            : Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  const Text(
+                                    '프리셋 묶음을 펼쳐 약물을 선택하거나, 나만의 묶음을 만들어 약물을 추가하세요.',
+                                    style: TextStyle(color: snoobiMuted, height: 1.5),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  FilledButton.icon(
+                                    key: const Key('new-collection-button'),
+                                    onPressed: () async {
+                                      final id = await _createCollection(sheetContext);
+                                      if (id != null && sheetContext.mounted) {
+                                        expanded.add(id);
+                                        refreshSheet(() => query = '');
+                                      }
+                                    },
+                                    icon: const Icon(Icons.create_new_folder_outlined),
+                                    label: const Text('새 프리셋 묶음 만들기'),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  TextFormField(
+                                    initialValue: query,
+                                    key: const Key('preset-library-search'),
+                                    decoration: rowDecoration(hint: '묶음 이름 또는 약물 검색')
+                                        .copyWith(prefixIcon: const Icon(Icons.search_rounded)),
+                                    onChanged: (value) => refreshSheet(() => query = value),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  collectionCard(_micuCollectionId),
+                                  for (final id in _collectionNames.keys)
+                                    collectionCard(id),
+                                  const SizedBox(height: 8),
+                                  const Text(
+                                    '개인 묶음과 약물은 이 브라우저의 현재 기기에만 저장됩니다. 환자 체중과 용량은 저장하지 않습니다.',
+                                    style: TextStyle(color: snoobiMuted, fontSize: 12, height: 1.5),
+                                  ),
+                                  if (_collectionNames.isNotEmpty) ...[
+                                    const SizedBox(height: 12),
+                                    OutlinedButton.icon(
+                                      key: const Key('reset-presets-button'),
+                                      onPressed: () async {
+                                        await _resetPersonalPresets();
+                                        if (sheetContext.mounted) refreshSheet(() {});
+                                      },
+                                      icon: const Icon(Icons.restore_rounded),
+                                      label: const Text('개인 프리셋 묶음 초기화'),
+                                    ),
+                                  ],
+                                ],
                               ),
-                              for (final preset in micu)
-                                _presetLibraryTile(
-                                  preset,
-                                  onSelect: () {
-                                    _changeSelectedPreset(preset.id);
-                                    Navigator.pop(sheetContext);
-                                  },
-                                  onCopy: () => openEditor(preset, copy: true),
-                                ),
-                              if (micu.isEmpty)
-                                const Padding(
-                                  padding: EdgeInsets.symmetric(vertical: 14),
-                                  child: Text('일치하는 약물이 없습니다.'),
-                                ),
-                              if (_personalPresets.isNotEmpty) ...[
-                                const SizedBox(height: 18),
-                                OutlinedButton.icon(
-                                  key: const Key('reset-presets-button'),
-                                  onPressed: () async {
-                                    await _resetPersonalPresets();
-                                    if (sheetContext.mounted) refreshSheet(() {});
-                                  },
-                                  icon: const Icon(Icons.restore_rounded),
-                                  label: const Text('내 프리셋 초기화'),
-                                ),
-                              ],
-                            ],
-                          ),
                   ),
                 ),
               ],
@@ -731,11 +977,6 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
       ),
     );
   }
-
-  Widget _presetGroupHeading(String title, int count) => Text(
-        '$title · $count개',
-        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: snoobiInk),
-      );
 
   Widget _presetLibraryTile(
     DrugPreset preset, {
@@ -805,6 +1046,9 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          Text('저장할 묶음: ${_collectionName(_editingCollectionId!)}',
+              style: const TextStyle(fontWeight: FontWeight.w800, color: snoobiBlue)),
+          const SizedBox(height: 12),
           const Text('약물과 희석액', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: snoobiInk)),
           const SizedBox(height: 6),
           const Text('복제한 경우 기존 설정과 메모가 유지됩니다. 변경한 농도·단위 및 등록 범위를 확인하세요.',
@@ -813,7 +1057,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
           EditorField(
             key: const Key('preset-name-field'),
             controller: _nameController,
-            label: '약물명 / 프리셋 이름',
+            label: '약물명 / 구분 이름',
             width: double.infinity,
           ),
           const SizedBox(height: 12),
