@@ -82209,7 +82209,7 @@ TY(a){var s,r,q,p
 for(s=this.gV8(),r=s.length,q=0;q<s.length;s.length===r||(0,A.B)(s),++q){p=A.ct("^"+A.W4(s[q])+"(?=$|[^a-z\uac00-\ud7a3])",!1,!1).nq(B.c.aL(a))
 if(p!=null)return p}return null}}
 A.J2.prototype={
-J(a){return new A.ym(B.O9,"MICU Calculator",A.tI(null,A.auz(B.a8,null,B.bN,B.iZ,B.bN,B.k),B.ds,!0),!1,null)}}
+J(a){return new A.ym(B.O9,"Drug Calculator",A.tI(null,A.auz(B.a8,null,B.bN,B.iZ,B.bN,B.k),B.ds,!0),!1,null)}}
 A.z3.prototype={
 ai(){var s=$.aj(),r=t.am,q=t.N
 return new A.Dl(new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.ek(B.bg,s),new A.b1(null,r),new A.b1(null,r),A.t(q,q),A.t(q,q))}}
@@ -83399,7 +83399,7 @@ A.MC.prototype={
 J(a){var s=null,r=A.di(18)
 return A.eF(s,new A.br(B.G1,this.c,s),B.t,s,s,new A.cU(B.k,s,A.qd(B.by,1),r,s,s,B.an),s,s,s,s,1/0)}}
 A.Hg.prototype={
-J(a){var s=null,r=A.di(14),q=A.bt("MICU Calculator",s,s,s,s,A.hE(s,s,B.k,s,s,s,s,s,s,s,s,25,s,s,B.bm,s,1.2,!0,s,s,s,s,s,s,s,s),s,s),p=t.p
+J(a){var s=null,r=A.di(14),q=A.bt("Drug Calculator",s,s,s,s,A.hE(s,s,B.k,s,s,s,s,s,s,s,s,25,s,s,B.bm,s,1.2,!0,s,s,s,s,s,s,s,s),s,s),p=t.p
 p=A.c([A.eF(s,A.dv(A.c([B.OQ,B.aC,q,B.cw,A.bt("\uc57d\ubb3c \uc8fc\uc785\uc18d\ub3c4 \uacc4\uc0b0\uae30",s,s,s,s,B.T_,s,s)],p),B.aY,B.a0),B.t,s,s,new A.cU(B.aq,s,s,r,s,s,B.an),s,s,s,new A.af(14,14,14,14),s)],p)
 return A.dv(p,B.c7,B.a0)}}
 A.Iv.prototype={
