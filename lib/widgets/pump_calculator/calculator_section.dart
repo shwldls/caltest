@@ -267,7 +267,7 @@ class CalculatorSection extends StatelessWidget {
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: Text(
-                    '계산 보조용입니다. 투여 전 처방, 농도, 체중 및 펌프 설정을 병원 지침에 따라 확인하세요.',
+                    '검토용 계산 보조 도구입니다. 병원의 임상 검증 전 실제 환자 투여에 사용하지 마세요.',
                     style: TextStyle(fontSize: 12, height: 1.5, color: snoobiMuted),
                   ),
                 ),
