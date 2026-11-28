@@ -52,6 +52,16 @@ jobs:
       - name: Disable Jekyll processing
         run: touch build/web/.nojekyll
 
+
+      - name: Save review-only web build
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: calculator-review-web
+          path: build/web
+          retention-days: 1
+          include-hidden-files: true
+
       - name: Publish GitHub Pages
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: peaceiris/actions-gh-pages@v4
