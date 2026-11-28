@@ -271,6 +271,14 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
     _rateIncrementController.text = preset?.rateIncrementMlPerHr.toString() ?? '0.1';
     _noteController.text = preset?.note ?? '';
     _mixFluidController.text = preset?.mixFluid ?? '';
+    if (copy && preset != null && _mixFluidController.text.trim().isEmpty) {
+      final noteHasMix = preset.note.split('\n').any(
+        (line) => line.trimLeft().toLowerCase().startsWith('mix'),
+      );
+      if (noteHasMix) {
+        _mixFluidController.text = extractMixLine(preset.note, preset.name);
+      }
+    }
     _editorDoseAmountUnit =
         preset == null ? null : parseDoseAmountUnit(preset.doseUnit);
     _editorDrugAmountUnit =
@@ -683,7 +691,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                               _presetGroupHeading('MICU 기존 프리셋', micu.length),
                               const SizedBox(height: 6),
                               const Text(
-                                '기본 프리셋은 변경하지 않고 복제하여 개인 설정을 만들 수 있습니다.',
+                                '약물명을 누르면 계산에 사용하고, 복제를 누르면 개인 설정을 만들 수 있습니다.',
                                 style: TextStyle(color: snoobiMuted, fontSize: 12, height: 1.5),
                               ),
                               for (final preset in micu)
@@ -751,11 +759,14 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
         )),
         onTap: onSelect,
         trailing: onEdit == null
-            ? IconButton(
-                key: ValueKey('copy-library-preset-${preset.id}'),
-                tooltip: '복제하여 저장',
-                onPressed: onCopy,
-                icon: const Icon(Icons.content_copy_rounded),
+            ? Tooltip(
+                message: '복제하여 저장',
+                child: TextButton.icon(
+                  key: ValueKey('copy-library-preset-${preset.id}'),
+                  onPressed: onCopy,
+                  icon: const Icon(Icons.content_copy_rounded, size: 16),
+                  label: const Text('복제'),
+                ),
               )
             : PopupMenuButton<String>(
                 tooltip: '내 프리셋 관리',
