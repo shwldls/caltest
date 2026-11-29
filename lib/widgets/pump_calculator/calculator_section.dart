@@ -286,7 +286,12 @@ class CalculatorSection extends StatelessWidget {
               ],
             ),
           ),
-
+          const SizedBox(height: 10),
+          const Text(
+            '문의 13668 노지인',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 10, height: 1.3, color: snoobiMuted),
+          ),
         ],
       ),
     );
