@@ -31,6 +31,7 @@ const checkIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 
 const wardSize = 3; // The illustration has three selectable beds in each shift.
 const shifts = Array.from({ length: Math.ceil(ROOMS.length / wardSize) }, (_, i) =>
   ROOMS.slice(i * wardSize, (i + 1) * wardSize));
+const shiftTitles = ['첫 근무', '심뇌혈관', '지속주입', '이송·인계'];
 const totalMissions = ROOMS.reduce((total, room) => total + room.steps.length, 0);
 let selectedShift = 0;
 const bedNo = n => String(n + 1).padStart(2, '0');
@@ -167,7 +168,7 @@ function selectView() {
     <div class="roster-heading">
       <p class="cover-kicker">MICU QUEST</p>
       <h1 data-autofocus>환자 사례 선택</h1>
-      <p>인계받을 환자의 병상이나 카드를 선택하세요.</p>
+      <p>근무를 고르고, 인계받을 환자를 선택하세요.</p>
     </div>
     <div id="ward-targets" class="ward-targets" aria-label="선택한 근무의 병상"></div>
     <section class="roster-sheet" aria-label="환자 사례 목록">
@@ -176,7 +177,8 @@ function selectView() {
         <div class="shift-switch" role="group" aria-label="사례 범위 선택">
           ${shifts.map((group, i) => {
             const range = `${bedNo(group[0].id)}–${bedNo(group.at(-1).id)}`;
-            return `<button type="button" data-shift="${i}" aria-pressed="${i === selectedShift}" aria-label="사례 ${range}" aria-controls="case-deck">${range}</button>`;
+            const title = shiftTitles[i] ?? `근무 ${i + 1}`;
+            return `<button type="button" data-shift="${i}" aria-pressed="${i === selectedShift}" aria-label="${title}, 사례 ${range}" aria-controls="case-deck"><span>${range}</span> ${title}</button>`;
           }).join('')}
         </div>
       </div>

@@ -352,3 +352,5 @@ body {
   .game .drug-title small { white-space: normal; }
   .page-footer { display: flex; flex-wrap: wrap; align-items: center; }
 }
+.shift-switch button { font-family: inherit; line-height: 1.35; }
+.shift-switch button span { display: block; font: .75rem/1.5 ui-monospace, monospace; }
