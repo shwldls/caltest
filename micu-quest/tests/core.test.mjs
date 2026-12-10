@@ -2,8 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DRUGS, ROOMS, QuestSession, calculate, defaultDilutions, format, formatAnswer, parseAnswer, roundAnswer, validateDilutions } from '../core.mjs';
 
-const expected = [[20,4.5],[10,33.3,16.7],[7,4.2]];
-test('all seven preserved prescriptions produce independently verified rates', () => {
+// Independently worked final rates, in room/mission order and mL/hr.
+const expected = [
+  [20, 4.5], [10, 33.3, 16.7], [7, 4.2],
+  [25, 12.5], [10.5], [6, 18],
+  [8], [8.3], [9, 4.5],
+  [9], [15], [2, 3],
+];
+test('all twenty prescriptions produce independently verified rates', () => {
+  assert.deepEqual(ROOMS.map(room => room.steps.length), expected.map(row => row.length));
+  assert.deepEqual(ROOMS.map(room => room.id), expected.map((_, index) => index));
   const mix = defaultDilutions();
   for (const [r,room] of ROOMS.entries()) for (const [i,step] of room.steps.entries()) {
     assert.equal(calculate(room,step,mix).answer, expected[r][i], `${room.title} / ${DRUGS[step.drug].name}`);
@@ -64,8 +72,8 @@ test('every room can progress through dialogue, wrong answer, retry, all prescri
     }
     assert.equal(quest.phase,'complete'); assert.ok(quest.completed.has(r));
   }
-  assert.equal(quest.completed.size,3);
-  quest.reset();assert.equal(quest.phase,'home');assert.equal(quest.roomId,null);assert.equal(quest.completed.size,3);
+  assert.equal(quest.completed.size,ROOMS.length);
+  quest.reset();assert.equal(quest.phase,'home');assert.equal(quest.roomId,null);assert.equal(quest.completed.size,ROOMS.length);
 });
 test('answers require the rate rounded to one decimal, allowing equivalent trailing zeros', () => {
   const q=new QuestSession();q.choose(1);q.stepIndex=1;q.phase='mission';
@@ -108,7 +116,7 @@ test('three wrong answers reveal a custom-concentration answer and allow every r
     assert.equal(q.phase,'complete');
     assert.ok(q.records.every(r=>r.outcome==='review'));
   }
-  assert.equal(q.completed.size,3);
+  assert.equal(q.completed.size,ROOMS.length);
 });
 test('a correct third answer is a genuine success and review replay clears its attempts', () => {
   const q=new QuestSession();q.choose(0);q.phase='mission';
@@ -122,5 +130,38 @@ test('a correct third answer is a genuine success and review replay clears its a
 test('replay clears per-room attempts and hints without losing completed-room collection', () => {
   const q=new QuestSession();q.completed.add(2);q.choose(0);q.phase='mission';q.hint();q.submit('5');q.choose(0);
   assert.equal(q.attempts,0);assert.equal(q.hintsUsed,0);assert.equal(q.records.length,0);assert.ok(q.completed.has(2));
-  assert.throws(()=>q.choose(-1));assert.throws(()=>q.choose(3));assert.throws(()=>q.choose(1.5));
+  assert.throws(()=>q.choose(-1));assert.throws(()=>q.choose(ROOMS.length));assert.throws(()=>q.choose(1.5));
+});
+
+test('daily order, mass and potency stay distinct through the formula and hints', () => {
+  const mix = defaultDilutions();
+  const steroid = calculate(ROOMS[7], ROOMS[7].steps[0], mix);
+  assert.equal(steroid.hourlyDose, 200 / 24);
+  assert.match(steroid.formula, /200 ÷ 24/);
+  assert.match(steroid.hints[1], /24로 나누/);
+  const propofol = calculate(ROOMS[8], ROOMS[8].steps[1], mix);
+  assert.equal(propofol.concentration, 20000);
+  assert.match(propofol.explanation, /1 g = 1000000 mcg/);
+  assert.equal(calculate(ROOMS[5], ROOMS[5].steps[1], mix).hourlyDose, 900);
+  assert.throws(() => calculate(ROOMS[5], { drug: 'heparin', dose: 12, doseUnit: 'mg/kg/hr' }, mix), /역가/);
+  assert.throws(() => calculate(ROOMS[5], { drug: 'heparin', dose: 12, doseUnit: 'units/kg/wk' }, mix), /지원하지 않는/);
+});
+
+test('separate propofol formulations keep independent custom labels, hints and rates', () => {
+  const mix = defaultDilutions();
+  mix.propofolB = { amount: 1.5, volume: 50 };
+  const room = ROOMS[8];
+  assert.equal(calculate(room, room.steps[0], mix).answer, 9);
+  const changed = calculate(room, room.steps[1], validateDilutions(mix));
+  assert.equal(changed.answer, 3);
+  assert.match(changed.hints[2], /1500000 ÷ 50/);
+  assert.equal(changed.mixLabel, '1.5 g / 최종 50 mL');
+});
+
+test('restored and newly entered settings must produce playable rounded answers', () => {
+  const mix = defaultDilutions();
+  mix.propofolB = { amount: 1000, volume: 1 };
+  assert.throws(() => new QuestSession(mix), /Propofol/);
+  mix.propofolB = { amount: 1e-15, volume: 1000000 };
+  assert.throws(() => validateDilutions(mix), /Propofol/);
 });
