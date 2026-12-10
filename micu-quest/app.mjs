@@ -1,4 +1,4 @@
-import { VERSION, DRUGS, ROOMS, QuestSession, defaultDilutions, validateDilutions, format, formatAnswer, parseAnswer } from './core.mjs?v=3.8.0';
+import { VERSION, DRUGS, ROOMS, QuestSession, defaultDilutions, validateDilutions, format, formatAnswer, parseAnswer } from './core.mjs?v=4.0.0';
 import { GameAudio, DEFAULT_VOLUMES, normalizeVolumes } from './audio.mjs?v=3.8.0';
 
 const $ = id => document.getElementById(id);
@@ -10,7 +10,7 @@ const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 let settings = { dilutions: defaultDilutions(), speed: 26, sound: false, bgm: true, voice: true, volumes: normalizeVolumes() };
 try {
   const saved = JSON.parse(localStorage.getItem(STORE));
-  if (saved) settings = { dilutions: validateDilutions(saved.dilutions), speed: [0, 14, 26, 42].includes(saved.speed) ? saved.speed : 26, sound: saved.sound === true, bgm: saved.bgm !== false, voice: saved.voice !== false, volumes: normalizeVolumes(saved.volumes) };
+  if (saved) settings = { dilutions: validateDilutions({ ...defaultDilutions(), ...saved.dilutions }), speed: [0, 14, 26, 42].includes(saved.speed) ? saved.speed : 26, sound: saved.sound === true, bgm: saved.bgm !== false, voice: saved.voice !== false, volumes: normalizeVolumes(saved.volumes) };
 } catch { /* Invalid/blocked storage falls back safely without touching calculator storage. */ }
 if (!settings.bgm) settings.volumes.music = 0;
 if (!settings.voice) settings.volumes.voice = 0;
@@ -28,7 +28,11 @@ let transitioning = false, lastAdvance = 0, toastTimer = 0;
 let reactionTimer = 0;
 const escapeHTML = str => String(str).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const checkIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5L20 6"/></svg>';
-const arrow = '<span aria-hidden="true">↗</span>';
+const wardSize = 3; // The illustration has three selectable beds in each shift.
+const shifts = Array.from({ length: Math.ceil(ROOMS.length / wardSize) }, (_, i) =>
+  ROOMS.slice(i * wardSize, (i + 1) * wardSize));
+const totalMissions = ROOMS.reduce((total, room) => total + room.steps.length, 0);
+let selectedShift = 0;
 const bedNo = n => String(n + 1).padStart(2, '0');
 function art(kind, className = '', label = '') {
   const boxes = { doctor: '0 0 640 752', nurse: '640 0 626 752', 'map-doctor': '220 795 280 440', 'map-nurse': '780 800 300 435' };
@@ -142,18 +146,69 @@ function setView(name) {
   game.dataset.view = name;
   updateActors(name);
   window.scrollTo(0, 0);
-  if (session.roomId !== null) game.dataset.room = String(session.roomId); else delete game.dataset.room;
+  if (session.roomId !== null) game.dataset.room = String(session.roomId % wardSize); else delete game.dataset.room;
   $('bed-marker').textContent = session.roomId === null ? '' : bedNo(session.roomId);
-  $('shift-label').innerHTML = session.roomId === null ? 'SHIFT 01 <i></i> READY' : `ROOM ${bedNo(session.roomId)} <i></i> ${session.stepIndex + 1}/${session.room.steps.length}`;
-  $('scene-caption').hidden = !['home', 'select'].includes(name);
+  $('shift-label').textContent = session.roomId === null ? '' : `사례 ${bedNo(session.roomId)} · 미션 ${session.stepIndex + 1}/${session.room.steps.length}`;
 }
 function homeView() {
   setView('home');
-  view.innerHTML = `<div class="home-copy entrance"><span class="eyebrow light"><span class="tiny-cross"></span> YOUR FIRST SHIFT / 첫 번째 근무</span><h1>MICU<br><em>QUEST</em><span class="title-dot">.</span></h1><p class="home-korean">작은 계산,<br>커다란 연결.</p><p class="home-description">픽셀 중환자실에서 만나는 세 명의 환자.<br>의사와 대화하고, 당신의 계산으로 미션을 완성하세요.</p></div><div class="home-bottom entrance"><div class="home-facts"><span><b>03</b>개의 병실</span><i></i><span><b>07</b>개의 미션</span><i></i><span>시간 제한 없이<br><strong>나만의 페이스로</strong></span></div><button class="btn primary start-btn" data-action="start" data-autofocus type="button">근무 시작하기 <span aria-hidden="true">→</span></button></div><span class="art-credit">YOU ARE PART OF THE TEAM</span>`;
+  view.innerHTML = `
+    <div class="quest-cover entrance">
+      <p class="cover-kicker"><span class="tiny-cross" aria-hidden="true"></span>중환자실 약물 계산</p>
+      <h1>MICU <em>QUEST</em></h1>
+      <p class="cover-description">환자의 인계를 듣고, 처방과 희석 농도로<br>펌프 주입 속도를 계산해 보세요.</p>
+      <div class="cover-meta"><span>환자 사례 <b>${ROOMS.length}</b></span><span>계산 미션 <b>${totalMissions}</b></span></div>
+      <button class="btn primary cover-start" data-action="start" data-autofocus type="button">사례 선택하기</button>
+    </div>`;
 }
 function selectView() {
   setView('select');
-  view.innerHTML = `<div class="ward-hotspots" aria-label="침상에서 환자 선택">${ROOMS.map(r => `<button type="button" class="bed-hotspot" data-room="${r.id}" aria-label="${bedNo(r.id)}번 침상 ${r.title}"><span>${bedNo(r.id)}</span><i aria-hidden="true">▼</i></button>`).join('')}</div><div class="selection-heading entrance"><span class="eyebrow light">PATIENT SELECT / 환자 선택</span><h1>어느 병실부터 가볼까요?</h1><p>침상이나 아래 카드를 눌러 주세요.</p></div><div class="room-grid entrance">${ROOMS.map(r => `<button type="button" class="room-card ${r.color}" data-room="${r.id}" aria-label="${bedNo(r.id)}호실 ${r.title}"><div class="room-top"><span class="room-number">ROOM <b>${bedNo(r.id)}</b></span><span class="room-badge">${r.badge}</span></div><div class="room-card-body"><h2>${r.title}</h2><p>${r.subtitle}</p><span class="room-drugs">${r.summary}</span></div><div class="room-card-footer"><span>${r.steps.length}개의 계산 미션</span><span class="room-enter">병실 입장 ${arrow}</span></div></button>`).join('')}</div><div class="selection-bottom"><p>같은 처방도, 단위를 한 번 더 확인하기.</p><button class="btn glass" type="button" data-action="random">랜덤 배정 <span aria-hidden="true">↗</span></button></div>`;
+  view.innerHTML = `
+    <div class="roster-heading">
+      <p class="cover-kicker">MICU QUEST</p>
+      <h1 data-autofocus>환자 사례 선택</h1>
+      <p>인계받을 환자의 병상이나 카드를 선택하세요.</p>
+    </div>
+    <div id="ward-targets" class="ward-targets" aria-label="선택한 근무의 병상"></div>
+    <section class="roster-sheet" aria-label="환자 사례 목록">
+      <div class="roster-tools">
+        <div class="roster-status"><strong>근무별 사례</strong><span id="roster-progress">완료 ${session.completed.size} / ${ROOMS.length}</span></div>
+        <div class="shift-switch" role="group" aria-label="사례 범위 선택">
+          ${shifts.map((group, i) => {
+            const range = `${bedNo(group[0].id)}–${bedNo(group.at(-1).id)}`;
+            return `<button type="button" data-shift="${i}" aria-pressed="${i === selectedShift}" aria-label="사례 ${range}" aria-controls="case-deck">${range}</button>`;
+          }).join('')}
+        </div>
+      </div>
+      <div id="case-deck" class="case-deck"></div>
+      <div class="roster-bottom"><span id="shift-count" role="status"></span><button class="btn roster-random" type="button" data-action="random">${session.completed.size === ROOMS.length ? '무작위 사례' : '미완료 사례 무작위 배정'}</button></div>
+    </section>`;
+  updateShift();
+}
+function updateShift() {
+  const rooms = shifts[selectedShift];
+  // The numbered targets and cards always describe the same three patients.
+  $('ward-targets').innerHTML = rooms.map(room => `
+    <button class="bed-hotspot" type="button" data-room="${room.id}" aria-label="사례 ${bedNo(room.id)} ${room.title}">
+      <span>${bedNo(room.id)}</span>
+    </button>`).join('');
+  $('case-deck').innerHTML = rooms.map(room => {
+    const done = session.completed.has(room.id);
+    return `<button class="case-card room-card ${room.color}" type="button" data-room="${room.id}">
+      <span class="case-meta"><span>CASE <b>${bedNo(room.id)}</b></span><span class="case-state ${done ? 'is-done' : ''}">${done ? '✓ 완료' : `미션 ${room.steps.length}개`}</span></span>
+      <strong class="case-title">${room.title}</strong>
+      <span class="case-subtitle">${room.subtitle}</span>
+      <span class="case-drugs">${room.summary}</span>
+    </button>`;
+  }).join('');
+  for (const button of view.querySelectorAll('[data-shift]')) {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.shift) === selectedShift));
+  }
+  const completed = rooms.filter(room => session.completed.has(room.id)).length;
+  $('shift-count').textContent = `사례 ${bedNo(rooms[0].id)}–${bedNo(rooms.at(-1).id)} · 이 근무에서 ${completed}/${rooms.length} 완료`;
+  hoveredRoom = null;
+  focusedRoom = null;
+  updateRoomHighlight();
 }
 function chapter() {
   const room = session.room;
@@ -170,7 +225,7 @@ function conversationView(state = 'intro') {
 function missionView() {
   setView('mission');
   const { room, step } = session, result = session.result;
-  view.innerHTML = `${chapter()}<div class="mission-layout entrance"><section class="order-card panel"><div class="mini-guide">${art('doctor', '', '담당 의사')}<div><span class="eyebrow">CALCULATION MISSION</span><p>펌프 속도 확인 부탁드립니다.</p></div><span class="step-chip">${session.stepIndex + 1} / ${room.steps.length}</span></div><h2 class="drug-title">${DRUGS[step.drug].name}<small>${step.label}</small></h2><dl class="prescription"><div><dt>환자</dt><dd>${room.patient}</dd></div><div><dt>체중</dt><dd>${room.weight} <span>kg</span></dd></div><div class="rx-dose"><dt>처방 용량</dt><dd>${format(step.dose)} <span>${step.doseUnit}</span></dd></div><div><dt>희석액</dt><dd>${result.mixLabel}</dd></div></dl><p class="clinical-note">${step.note}</p><div class="example-note"><span class="tiny-cross"></span><div><b>교육용 예시 농도</b><span>병원 표준 농도는 미확정입니다. 실제 투약에 사용하지 마세요.</span></div></div><div class="hint-row"><button class="text-btn" type="button" data-action="hint">계산 힌트 <span aria-hidden="true">+</span></button><span id="hint-count">0 / 3</span></div><div id="hint-text" class="hint-text" aria-live="polite" hidden></div></section><form class="calc-card panel" id="answer-form" novalidate><div class="calc-heading"><label for="answer-value">펌프 주입 속도</label><button class="text-btn" data-action="clear" type="button">지우기</button></div><div class="answer-field"><input id="answer-value" name="answer" type="text" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="16" placeholder="0.0" aria-describedby="rounding-note answer-feedback" aria-label="주입 속도 mL/hr"><span>mL/hr</span></div><p id="rounding-note" class="rounding-note">소수 둘째 자리에서 반올림 → 첫째 자리까지 · 끝자리 0 생략 가능</p><div class="keypad" aria-label="숫자 키패드">${['7','8','9','4','5','6','1','2','3','.','0','backspace'].map(key => `<button type="button" data-key="${key}" aria-label="${key === 'backspace' ? '한 자리 지우기' : key === '.' ? '소수점' : key}">${key === 'backspace' ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h12v14H9l-7-7zM12 9l5 6m0-6-5 6"/></svg>' : key}</button>`).join('')}</div><div id="answer-feedback" class="answer-feedback" role="status" aria-live="polite">숫자를 입력하고 제출해 주세요. 세 번 틀리면 풀이와 함께 진행해요.</div><button class="btn primary submit-btn" type="submit">정답 제출 <span aria-hidden="true">→</span></button></form></div><div id="wrong-reaction" class="wrong-reaction" role="status" hidden>${art('doctor')}<p>선생님, 주입 속도 다시 확인해 주세요.<br>처방 단위와 희석 농도부터 같이 보죠.</p></div>`;
+  view.innerHTML = `${chapter()}<div class="mission-layout entrance"><section class="order-card panel"><div class="mini-guide">${art('doctor', '', '담당 의사')}<div><span class="eyebrow">처방 확인</span><p>펌프 주입 속도 계산</p></div><span class="step-chip">${session.stepIndex + 1} / ${room.steps.length}</span></div><h2 class="drug-title">${DRUGS[step.drug].name}<small>${step.label}</small></h2><dl class="prescription"><div><dt>환자</dt><dd>${room.patient}</dd></div><div><dt>체중</dt><dd>${room.weight} <span>kg</span></dd></div><div class="rx-dose"><dt>처방 용량</dt><dd>${format(step.dose)} <span>${step.doseUnit}</span></dd></div><div><dt>희석액</dt><dd>${result.mixLabel}</dd></div></dl><p class="clinical-note">${step.note}</p><div class="example-note"><span class="tiny-cross"></span><div><b>교육용 예시 농도</b><span>이 사례에 설정한 농도입니다. 실제 투약에 사용하지 마세요.</span></div></div><div class="hint-row"><button class="text-btn" type="button" data-action="hint">계산 힌트 <span aria-hidden="true">+</span></button><span id="hint-count">0 / 3</span></div><div id="hint-text" class="hint-text" aria-live="polite" hidden></div></section><form class="calc-card panel" id="answer-form" novalidate><div class="calc-heading"><label for="answer-value">펌프 주입 속도</label><button class="text-btn" data-action="clear" type="button">지우기</button></div><div class="answer-field"><input id="answer-value" name="answer" type="text" inputmode="decimal" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" maxlength="16" placeholder="0.0" aria-describedby="rounding-note answer-feedback" aria-label="주입 속도 mL/hr"><span>mL/hr</span></div><p id="rounding-note" class="rounding-note">소수 첫째 자리까지 반올림해 주세요. 끝자리 0은 생략할 수 있어요.</p><div class="keypad" aria-label="숫자 키패드">${['7','8','9','4','5','6','1','2','3','.','0','backspace'].map(key => `<button type="button" data-key="${key}" aria-label="${key === 'backspace' ? '한 자리 지우기' : key === '.' ? '소수점' : key}">${key === 'backspace' ? '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5h12v14H9l-7-7zM12 9l5 6m0-6-5 6"/></svg>' : key}</button>`).join('')}</div><div id="answer-feedback" class="answer-feedback" role="status" aria-live="polite">숫자를 입력하고 제출해 주세요. 세 번 틀리면 풀이와 함께 진행해요.</div><button class="btn primary submit-btn" type="submit">정답 제출 <span aria-hidden="true">→</span></button></form></div><div id="wrong-reaction" class="wrong-reaction" role="status" hidden>${art('doctor')}<p>선생님, 주입 속도 다시 확인해 주세요.<br>처방 단위와 희석 농도부터 같이 보죠.</p></div>`;
   const input = $('answer-value');
   // Custom keypad avoids iOS keyboard covering the game; physical typing remains available.
   if (matchMedia('(pointer: coarse)').matches) { input.inputMode = 'none'; input.readOnly = true; }
@@ -179,13 +234,13 @@ function completeView(all = false) {
   setView(all ? 'allcomplete' : 'complete');
   const room = session.room;
   const records = all ? [...completedRecords.values()].flat() : session.records;
-  view.innerHTML = `<section class="completion-panel entrance"><div class="complete-portrait">${art('nurse', '', '담당 간호사 픽셀 초상화')}</div><div class="completion-content"><span class="eyebrow">${all ? 'ALL MISSIONS COMPLETE' : `ROOM ${bedNo(room.id)} / COMPLETE`}</span><div class="clear-stamp">${checkIcon}<span>SHIFT<br>CLEAR</span></div><h1>${all ? '오늘의 근무, 무사히 완료!' : '이 병실의 미션을 마쳤어요.'}</h1><p class="completion-message">${all ? '세 명의 환자, 일곱 번의 꼼꼼한 계산.<br>함께해 줘서 고마워요. 당신의 다음 근무도 응원할게요.' : `${room.title}<br>단위를 살피고, 계산하고, 다시 확인하는 한 걸음.`}</p><div class="completion-stats"><span><b>${records.length}</b>완료 미션</span><span><b>${records.filter(r=>r.attempts===1).length}</b>첫 시도 성공</span><span><b>${session.completed.size}<small>/ 3</small></b>완료 병실</span></div><details class="record-details"><summary>나의 계산 기록</summary><ul>${records.map(r=>`<li><span>${DRUGS[r.drug].name}<small>${r.label} · ${r.outcome === 'review' ? '오답 후 풀이 확인' : '정답'}</small></span><b>${formatAnswer(r.answer)} <small>mL/hr</small></b></li>`).join('')}</ul></details><div class="completion-actions">${all ? '<button type="button" class="btn primary" data-action="new-player" data-autofocus>다음 참가자 시작 →</button><button type="button" class="btn secondary" data-action="select">병실 다시 둘러보기</button>' : `<button type="button" class="btn primary" data-action="${session.completed.size === 3 ? 'allcomplete' : 'select'}" data-autofocus>${session.completed.size === 3 ? '전체 미션 결과 보기' : '다음 환자 선택'} →</button><button type="button" class="btn secondary" data-action="next-visitor">다음 참가자 시작</button><button type="button" class="btn secondary" data-action="replay">이 병실 다시 도전</button>`}</div><p class="completion-note">교육용 예시 농도 기준 · 실제 처방 판단을 평가하는 게임이 아닙니다.</p></div></section>`;
+  view.innerHTML = `<section class="completion-panel entrance"><div class="complete-portrait">${art('nurse', '', '담당 간호사 픽셀 초상화')}</div><div class="completion-content"><span class="eyebrow">${all ? 'ALL MISSIONS COMPLETE' : `ROOM ${bedNo(room.id)} / COMPLETE`}</span><div class="clear-stamp">${checkIcon}<span>SHIFT<br>CLEAR</span></div><h1>${all ? '오늘의 근무, 무사히 완료!' : '이 병실의 미션을 마쳤어요.'}</h1><p class="completion-message">${all ? `환자 사례 ${ROOMS.length}개와 계산 미션 ${totalMissions}개를 모두 마쳤어요.` : room.title}</p><div class="completion-stats"><span><b>${records.length}</b>완료 미션</span><span><b>${records.filter(r=>r.attempts===1).length}</b>첫 시도 성공</span><span><b>${session.completed.size}<small>/ ${ROOMS.length}</small></b>완료 병실</span></div><details class="record-details"><summary>나의 계산 기록</summary><ul>${records.map(r=>`<li><span>${DRUGS[r.drug].name}<small>${r.label} · ${r.outcome === 'review' ? '오답 후 풀이 확인' : '정답'}</small></span><b>${formatAnswer(r.answer)} <small>mL/hr</small></b></li>`).join('')}</ul></details><div class="completion-actions">${all ? '<button type="button" class="btn primary" data-action="new-player" data-autofocus>다음 참가자 시작 →</button><button type="button" class="btn secondary" data-action="select">병실 다시 둘러보기</button>' : `<button type="button" class="btn primary" data-action="${session.completed.size === ROOMS.length ? 'allcomplete' : 'select'}" data-autofocus>${session.completed.size === ROOMS.length ? '전체 미션 결과 보기' : '다음 환자 선택'} →</button><button type="button" class="btn secondary" data-action="next-visitor">다음 참가자 시작</button><button type="button" class="btn secondary" data-action="replay">이 병실 다시 도전</button>`}</div><p class="completion-note">교육용 예시 농도 기준 · 실제 처방 판단을 평가하는 게임이 아닙니다.</p></div></section>`;
 }
 function render() {
   stopTyping(); clearTimeout(reactionTimer);
   ({ home: homeView, select: selectView, intro: () => conversationView(), mission: missionView, correct: () => conversationView('correct'), review: () => conversationView('review'), complete: () => completeView(), allcomplete: () => completeView(true) }[session.phase] || homeView)();
 }
-function chooseRoom(id) { sound(); transition(() => session.choose(id), `${bedNo(id)}호실 · ${ROOMS[id].title}`); }
+function chooseRoom(id) { selectedShift = Math.floor(id / wardSize); sound(); transition(() => session.choose(id), `${bedNo(id)}호실 · ${ROOMS[id].title}`); }
 function next() {
   if (transitioning || !['intro','correct','review'].includes(session.phase)) return;
   // The first click completes typing; only a subsequent click can advance the story.
@@ -227,7 +282,7 @@ function showSettings() {
   const active = ['intro','mission','correct','review'].includes(session.phase);
   const dialog = $('settings-dialog');
   audioDraftVolumes = { ...settings.volumes };
-  dialog.innerHTML = `<form id="settings-form" novalidate><div class="modal-heading"><button class="modal-close icon-btn" type="button" data-action="close-settings" aria-label="설정 닫기">×</button><span class="eyebrow">GAME SETTINGS / v${VERSION}</span><h2 id="settings-title">나의 근무 설정</h2><p>모든 농도는 <b>교육용 예시</b>입니다. 병원 표준 농도는 미확정이며,<br class="desktop-only"> 최종 혼합액의 부피를 기준으로 계산합니다.</p></div><div class="preference-row"><label for="type-speed">대사 표시 속도</label><select id="type-speed" name="speed"><option value="42">천천히</option><option value="26">보통</option><option value="14">빠르게</option><option value="0">즉시 표시</option></select></div><section class="sound-settings" aria-labelledby="sound-settings-title"><div class="sound-settings-heading"><h3 id="sound-settings-title">소리별 음량</h3><button class="text-btn" type="button" data-action="sound" id="settings-sound-toggle">${settings.sound ? '전체 소리 끄기' : '전체 소리 켜기'}</button></div>${Object.entries({music:'배경음',voice:'대사 타이핑 소리',click:'버튼 효과음',success:'정답 효과음',wrong:'오답 효과음'}).map(([key,label])=>`<div class="volume-row"><div class="volume-heading"><label for="volume-${key}">${label}</label><output id="volume-${key}-output" for="volume-${key}">${audioDraftVolumes[key]}%</output></div><div class="volume-controls"><input id="volume-${key}" name="volume-${key}" type="range" min="0" max="100" step="1" value="${audioDraftVolumes[key]}" data-volume="${key}" aria-label="${label} 음량" aria-valuetext="${audioDraftVolumes[key]}%"><button class="text-btn" type="button" data-action="preview-${key}" aria-label="${label} 미리 듣기">듣기</button></div></div>`).join('')}<p class="settings-footnote">0%는 해당 소리 끄기 · 100%까지 키울 수 있어요.<br>조절하면 바로 반영됩니다. 설정 저장을 누르면 다음에도 유지돼요.</p><p id="sound-preview-status" class="sound-preview-status" role="status" aria-live="polite"></p></section><div class="mix-heading"><h3>교육용 희석 농도</h3><button type="button" class="text-btn" data-action="default-mixes" ${active ? 'disabled' : ''}>예시값으로 복원</button></div>${active ? '<p class="settings-lock">진행 중에는 농도를 바꿀 수 없어요. 병실 미션을 마치거나 시작 화면으로 돌아가면 변경할 수 있어요.</p>' : ''}<div class="mix-table"><div class="mix-table-head"><span>약물명</span><span>약물량</span><span>최종 부피</span></div>${Object.entries(DRUGS).map(([key,d])=>`<div class="mix-row"><label for="mix-${key}-amount">${d.name}</label><div><input id="mix-${key}-amount" name="${key}-amount" type="text" inputmode="decimal" value="${format(settings.dilutions[key].amount)}" aria-label="${d.name} 약물량 ${d.unit}" ${active ? 'disabled' : ''}><span>${d.unit}</span></div><div><input id="mix-${key}-volume" name="${key}-volume" type="text" inputmode="decimal" value="${format(settings.dilutions[key].volume)}" aria-label="${d.name} 최종 부피 mL" ${active ? 'disabled' : ''}><span>mL</span></div></div>`).join('')}</div><p id="settings-error" class="settings-error" role="alert"></p><p class="settings-footnote">이 브라우저에만 저장됩니다. 농도를 변경하면 문제·정답·힌트가 함께 바뀝니다.<br>각 숫자는 유효숫자 12자리까지 입력할 수 있습니다. 실제 환자 처방이나 개인정보를 입력하지 마세요.</p><div class="modal-actions"><button class="btn secondary" type="button" data-action="close-settings">취소</button><button class="btn primary" type="submit">설정 저장</button></div></form>`;
+  dialog.innerHTML = `<form id="settings-form" novalidate><div class="modal-heading"><button class="modal-close icon-btn" type="button" data-action="close-settings" aria-label="설정 닫기">×</button><span class="eyebrow">GAME SETTINGS / v${VERSION}</span><h2 id="settings-title">나의 근무 설정</h2><p>모든 농도는 <b>교육용 예시</b>입니다. 계산에는 약물이 포함된 최종 혼합액의 부피를 사용합니다.</p></div><div class="preference-row"><label for="type-speed">대사 표시 속도</label><select id="type-speed" name="speed"><option value="42">천천히</option><option value="26">보통</option><option value="14">빠르게</option><option value="0">즉시 표시</option></select></div><section class="sound-settings" aria-labelledby="sound-settings-title"><div class="sound-settings-heading"><h3 id="sound-settings-title">소리별 음량</h3><button class="text-btn" type="button" data-action="sound" id="settings-sound-toggle">${settings.sound ? '전체 소리 끄기' : '전체 소리 켜기'}</button></div>${Object.entries({music:'배경음',voice:'대사 타이핑 소리',click:'버튼 효과음',success:'정답 효과음',wrong:'오답 효과음'}).map(([key,label])=>`<div class="volume-row"><div class="volume-heading"><label for="volume-${key}">${label}</label><output id="volume-${key}-output" for="volume-${key}">${audioDraftVolumes[key]}%</output></div><div class="volume-controls"><input id="volume-${key}" name="volume-${key}" type="range" min="0" max="100" step="1" value="${audioDraftVolumes[key]}" data-volume="${key}" aria-label="${label} 음량" aria-valuetext="${audioDraftVolumes[key]}%"><button class="text-btn" type="button" data-action="preview-${key}" aria-label="${label} 미리 듣기">듣기</button></div></div>`).join('')}<p class="settings-footnote">0%는 해당 소리 끄기 · 100%까지 키울 수 있어요.<br>조절하면 바로 반영됩니다. 설정 저장을 누르면 다음에도 유지돼요.</p><p id="sound-preview-status" class="sound-preview-status" role="status" aria-live="polite"></p></section><div class="mix-heading"><h3>교육용 희석 농도</h3><button type="button" class="text-btn" data-action="default-mixes" ${active ? 'disabled' : ''}>예시값으로 복원</button></div>${active ? '<p class="settings-lock">진행 중에는 농도를 바꿀 수 없어요. 병실 미션을 마치거나 시작 화면으로 돌아가면 변경할 수 있어요.</p>' : ''}<div class="mix-table"><div class="mix-table-head"><span>약물명</span><span>약물량</span><span>최종 부피</span></div>${Object.entries(DRUGS).map(([key,d])=>`<div class="mix-row"><label for="mix-${key}-amount">${d.name}</label><div><input id="mix-${key}-amount" name="${key}-amount" type="text" inputmode="decimal" value="${format(settings.dilutions[key].amount)}" aria-label="${d.name} 약물량 ${d.unit}" ${active ? 'disabled' : ''}><span>${d.unit}</span></div><div><input id="mix-${key}-volume" name="${key}-volume" type="text" inputmode="decimal" value="${format(settings.dilutions[key].volume)}" aria-label="${d.name} 최종 부피 mL" ${active ? 'disabled' : ''}><span>mL</span></div></div>`).join('')}</div><p id="settings-error" class="settings-error" role="alert"></p><p class="settings-footnote">이 브라우저에만 저장됩니다. 농도를 변경하면 문제·정답·힌트가 함께 바뀝니다.<br>각 숫자는 유효숫자 12자리까지 입력할 수 있습니다. 실제 환자 처방이나 개인정보를 입력하지 마세요.</p><div class="modal-actions"><button class="btn secondary" type="button" data-action="close-settings">취소</button><button class="btn primary" type="submit">설정 저장</button></div></form>`;
   $('type-speed').value = String(settings.speed);
   dialog.showModal();
 }
@@ -236,9 +291,6 @@ function submitSettings() {
   try {
     const dilutions = active ? settings.dilutions : Object.fromEntries(Object.keys(DRUGS).map(key => [key, { amount: parseAnswer(form.elements[`${key}-amount`].value), volume: parseAnswer(form.elements[`${key}-volume`].value) }]));
     const validated = validateDilutions(dilutions);
-    // Prevent educational settings that would round a positive rate to zero.
-    const trial = new QuestSession(validated);
-    for (const r of ROOMS) { trial.choose(r.id); for (let i=0;i<r.steps.length;i++) { trial.stepIndex = i; if (!Number.isFinite(trial.result.raw) || trial.result.answer <= 0 || trial.result.answer >= 1e12) throw new Error('주입 속도를 소수 첫째 자리로 표현할 수 있도록 농도를 조정해 주세요.'); } }
     settings.dilutions = validated; settings.speed = Number(form.elements.speed.value);
     settings.volumes = normalizeVolumes(audioDraftVolumes); audioDraftVolumes = null;
     settings.bgm = settings.volumes.music > 0; settings.voice = settings.volumes.voice > 0;
@@ -269,7 +321,12 @@ async function handleAction(action) {
   sound();
   switch(action) {
     case 'start': case 'select': transition(() => { session.phase = 'select'; session.roomId = null; }, 'PATIENT SELECT'); break;
-    case 'random': { const pool = ROOMS; chooseRoom(pool[Math.floor(Math.random() * pool.length)].id); break; }
+    case 'random': {
+      const unfinished = ROOMS.filter(room => !session.completed.has(room.id));
+      const pool = unfinished.length ? unfinished : ROOMS;
+      chooseRoom(pool[Math.floor(Math.random() * pool.length)].id);
+      break;
+    }
     case 'hint': { const hint = session.hint(); if (hint) { $('hint-text').hidden = false; $('hint-text').textContent = hint; $('hint-count').textContent = `${Math.min(session.hintsUsed,3)} / 3`; } break; }
     case 'clear': $('answer-value').value = ''; $('answer-value').removeAttribute('aria-invalid'); break;
     case 'settings': showSettings(); break;
@@ -280,16 +337,23 @@ async function handleAction(action) {
     case 'confirm-leave': $('leave-dialog').close(); transition(()=>session.reset(),'MICU QUEST'); break;
     case 'replay': chooseRoom(session.roomId); break;
     case 'allcomplete': transition(()=>{session.phase='allcomplete';},'ALL MISSIONS COMPLETE'); break;
-    case 'next-visitor': transition(()=>{session.completed.clear(); completedRecords.clear(); session.reset(); session.phase='select';},'다음 참가자의 환자를 선택해 주세요'); break;
-    case 'new-player': transition(()=>{session.completed.clear(); completedRecords.clear(); session.reset();},'새로운 근무를 시작합니다'); break;
+    case 'next-visitor': transition(()=>{session.completed.clear(); completedRecords.clear(); selectedShift = 0; session.reset(); session.phase='select';},'다음 참가자의 환자를 선택해 주세요'); break;
+    case 'new-player': transition(()=>{session.completed.clear(); completedRecords.clear(); selectedShift = 0; session.reset();},'새로운 근무를 시작합니다'); break;
   }
 }
 document.addEventListener('click', event => {
+  const shift = event.target.closest('[data-shift]');
+  if (shift && !transitioning && session.phase === 'select') {
+    selectedShift = Number(shift.dataset.shift);
+    updateShift();
+    sound();
+    return;
+  }
   const npc = event.target.closest('[data-npc]');
   if (npc) { showCheer(npc.dataset.npc); return; }
   const action = event.target.closest('[data-action]');
   if (action) { handleAction(action.dataset.action); return; }
-  const room = event.target.closest('[data-room]'); if (room && session.phase === 'select') { chooseRoom(Number(room.dataset.room)); return; }
+  const room = event.target.closest('button[data-room]'); if (room && session.phase === 'select') { chooseRoom(Number(room.dataset.room)); return; }
   const key = event.target.closest('[data-key]'); if (key) keyInput(key.dataset.key);
 });
 const roomControl = target => target instanceof Element ? target.closest('.bed-hotspot[data-room],.room-card[data-room]') : null;

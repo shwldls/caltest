@@ -66,19 +66,19 @@ String? validatePreset(DrugPreset preset) {
   if (!canConvertAmountUnits(drugAmountUnit, doseAmountUnit)) {
     return '총 약물량과 목표 용량의 단위가 호환되지 않습니다.';
   }
-
-  final doseTimeUnit = inferDoseTimeUnit(preset.doseUnit);
-  if (doseTimeUnit == null) {
-    return '목표 용량 단위에 min, hr, day 시간 기준을 포함해야 합니다.';
+  final convertedAmount = convertDrugAmountToDoseUnit(
+    amount: preset.drugAmount,
+    from: drugAmountUnit,
+    to: doseAmountUnit,
+  );
+  if (!isFinitePositive(convertedAmount)) {
+    return '단위 변환 후 총 약물량이 계산 가능한 범위를 벗어났습니다.';
   }
-  if (doseTimeUnitId(doseTimeUnit) != preset.timeUnit) {
-    return '목표 용량 단위의 시간 기준과 선택한 시간 기준이 일치하지 않습니다.';
-  }
 
-  final normalizedDoseUnit = normalizeDoseUnitLabel(preset.doseUnit);
-  final hasWeightToken = normalizedDoseUnit.contains('/kg/');
-  if (hasWeightToken != preset.useWeight) {
-    return '목표 용량 단위의 kg 기준과 체중 기반 설정이 일치하지 않습니다.';
+  try {
+    resolveDoseSpecification(preset);
+  } on CalculationInputException catch (error) {
+    return error.message;
   }
   return null;
 }
@@ -108,7 +108,7 @@ double calculateRate({
   final weightFactor = preset.useWeight ? weight : 1.0;
   final rate = (dose * weightFactor * timeMultiplier * preset.volumeMl) /
       normalizedDrugAmount;
-  if (!rate.isFinite || rate < 0) {
+  if (!isFinitePositive(rate)) {
     throw CalculationInputException('계산 결과가 유효하지 않습니다.');
   }
   return rate;
@@ -139,7 +139,9 @@ double calculateDoseFromRate({
       doseTimeRateFactor(doseSpec.timeUnit) *
       preset.volumeMl;
   final dose = rateMlPerHr * normalizedDrugAmount / denominator;
-  if (!dose.isFinite || dose < 0) {
+  if (!isFinitePositive(denominator) ||
+      !isFiniteNonNegative(dose) ||
+      (rateMlPerHr > 0 && dose == 0)) {
     throw CalculationInputException('역산된 용량이 유효하지 않습니다.');
   }
   return dose;
@@ -149,11 +151,27 @@ double roundCalculatedRate(double value, DrugPreset preset) {
   if (!isFiniteNonNegative(value)) {
     throw CalculationInputException('주입속도는 0 이상의 유한한 숫자여야 합니다.');
   }
-  if (!isFinitePositive(preset.rateIncrementMlPerHr)) {
+  final increment = preset.rateIncrementMlPerHr;
+  final digits = _rateIncrementDecimalPlaces(increment);
+  if (digits == null) {
     throw CalculationInputException('펌프 반올림 단위가 올바르지 않습니다.');
   }
-  return (value / preset.rateIncrementMlPerHr).round() *
-      preset.rateIncrementMlPerHr;
+  final steps = value / increment;
+  // At 2^52 steps a double can no longer distinguish a half-step.
+  if (!steps.isFinite || steps >= 4503599627370496) {
+    throw CalculationInputException('주입속도가 펌프 단위로 반올림할 수 있는 범위를 벗어났습니다.');
+  }
+  final lower = steps.floor();
+  // A decimal midpoint has at most one more place than the pump increment.
+  // Comparing at that precision keeps e.g. 0.15 with a 0.1 step on the tie.
+  final midpoint = double.parse(
+    ((lower + 0.5) * increment).toStringAsFixed(digits + 1),
+  );
+  final rounded = (value >= midpoint ? lower + 1 : lower) * increment;
+  if (!rounded.isFinite) {
+    throw CalculationInputException('반올림한 주입속도가 계산 가능한 범위를 벗어났습니다.');
+  }
+  return double.parse(rounded.toStringAsFixed(digits));
 }
 
 String formatCalculatedRate(double value, DrugPreset preset) {
@@ -168,9 +186,9 @@ String formatCalculatedRate(double value, DrugPreset preset) {
 }
 
 int? _rateIncrementDecimalPlaces(double value) {
+  if (!isFinitePositive(value)) return null;
   for (var digits = 0; digits <= 6; digits += 1) {
-    final rounded = double.parse(value.toStringAsFixed(digits));
-    if ((value - rounded).abs() <= 0.000000001) return digits;
+    if (double.parse(value.toStringAsFixed(digits)) == value) return digits;
   }
   return null;
 }
@@ -178,21 +196,25 @@ int? _rateIncrementDecimalPlaces(double value) {
 String? validateDoseRange(double dose, DrugPreset preset) {
   if (!dose.isFinite) return '입력 용량은 유한한 숫자여야 합니다.';
   if (preset.minDose != null && dose < preset.minDose!) {
-    return '입력 용량이 최소 권장 용량(${formatOptionalDose(preset.minDose, preset.doseUnit)})보다 낮습니다.';
+    return '용량이 프리셋 등록 범위의 최소값(${formatOptionalDose(preset.minDose, preset.doseUnit)})보다 낮습니다.';
   }
   if (preset.maxDose != null && dose > preset.maxDose!) {
-    return '입력 용량이 최대 권장 용량(${formatOptionalDose(preset.maxDose, preset.doseUnit)})보다 높습니다.';
+    return '용량이 프리셋 등록 범위의 최대값(${formatOptionalDose(preset.maxDose, preset.doseUnit)})보다 높습니다.';
   }
   return null;
 }
 
 String formatNumber(num value) {
   if (!value.isFinite) return '--';
-  final text = value.toStringAsFixed(2);
-  if (text.endsWith('.00')) return text.substring(0, text.length - 3);
-  if (text.endsWith('0')) return text.substring(0, text.length - 1);
-  return text;
+  if (value == 0) return '0';
+  final text = value.toString();
+  return text.endsWith('.0') ? text.substring(0, text.length - 2) : text;
 }
+
+// Keep small nonzero computed values visible while suppressing binary noise.
+String formatCalculatedValue(double value) => value.isFinite
+    ? formatNumber(double.parse(value.toStringAsPrecision(12)))
+    : '--';
 
 String formatOptionalDose(double? value, String unit) {
   if (value == null) return '-';
@@ -216,6 +238,14 @@ DoseSpecification resolveDoseSpecification(DrugPreset preset) {
     throw CalculationInputException('목표 용량 단위와 선택한 시간 기준이 일치하지 않아요.');
   }
 
+  final tokens = normalizeDoseUnitLabel(preset.doseUnit).split('/');
+  final hasWeight = tokens.length == 3 && tokens[1] == 'kg';
+  if (tokens.length != 2 && !hasWeight) {
+    throw CalculationInputException('목표 용량 단위를 약물량/시간 또는 약물량/kg/시간으로 입력해 주세요.');
+  }
+  if (hasWeight != preset.useWeight) {
+    throw CalculationInputException('목표 용량 단위의 kg 기준과 체중 기반 설정이 일치하지 않습니다.');
+  }
   return DoseSpecification(amountUnit: amountUnit, timeUnit: timeUnit);
 }
 
@@ -244,8 +274,11 @@ double convertDrugAmountToDoseUnit({
     DoseAmountUnit.mg: 1000.0,
     DoseAmountUnit.g: 1000000.0,
   };
-  final amountInMcg = amount * amountInMcgFactor[from]!;
-  return amountInMcg / amountInMcgFactor[to]!;
+  final sourceFactor = amountInMcgFactor[from]!;
+  final targetFactor = amountInMcgFactor[to]!;
+  return sourceFactor >= targetFactor
+      ? amount * (sourceFactor / targetFactor)
+      : amount / (targetFactor / sourceFactor);
 }
 
 DoseAmountUnit? parseDoseAmountUnit(String doseUnitLabel) {
@@ -378,7 +411,7 @@ String normalizeAmountUnitLabel(String value) {
 String normalizeDoseUnitLabel(String value, [String? selectedTimeUnitId]) {
   var normalized = value.trim().toLowerCase();
   normalized = normalized.replaceAll('μ', 'u').replaceAll('µ', 'u');
-  normalized = normalized.replaceAll(RegExp(r'\s+'), '');
+  normalized = normalized.split('/').map((token) => token.trim()).join('/');
   normalized = normalized.replaceAll('ug', 'mcg');
   normalized = normalized.replaceFirst(RegExp(r'/h$'), '/hr');
   normalized = normalized.replaceFirst(RegExp(r'/d$'), '/day');

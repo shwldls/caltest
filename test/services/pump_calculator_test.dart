@@ -50,6 +50,57 @@ void main() {
       );
     });
 
+    test('accepts familiar aliases and rejects unsupported dose denominators', () {
+      final valid = DrugPreset.fromJson({
+        ..._testPreset().toJson(),
+        'doseUnit': ' µg / kg / h ',
+      });
+      expect(validatePreset(valid), isNull);
+      expect(calculateRate(dose: 0.4, weight: 60, preset: valid), 6);
+
+      for (final entry in {
+        'mcg/lb/hr': false,
+        'mcg/m2/hr': false,
+        'mcg//hr': false,
+        'mcg/kg/kg/hr': true,
+        'mcg/kg/min/hr': true,
+        'm cg/kg/hr': true,
+        'mcg/kg/hr': false,
+        'mcg/hr': true,
+      }.entries) {
+        final preset = DrugPreset.fromJson({
+          ...valid.toJson(),
+          'doseUnit': entry.key,
+          'useWeight': entry.value,
+        });
+        expect(validatePreset(preset), isNotNull, reason: entry.key);
+        expect(() => calculateRate(dose: 1, weight: 60, preset: preset),
+            throwsA(isA<CalculationInputException>()), reason: entry.key);
+        expect(() => calculateDoseFromRate(rateMlPerHr: 1, weight: 60, preset: preset),
+            throwsA(isA<CalculationInputException>()), reason: entry.key);
+      }
+    });
+
+    test('round-trips the dopamine label example at 1,600 mcg/mL', () {
+      // Dopamine hydrochloride injection, DailyMed section 2.2.
+      final preset = DrugPreset(
+        id: 'dopamine-example',
+        name: 'dopamine',
+        doseUnit: 'mcg/kg/min',
+        drugAmount: 400,
+        drugUnit: 'mg',
+        volumeMl: 250,
+        timeUnit: 'min',
+        useWeight: true,
+        note: '',
+      );
+      expect(calculateRate(dose: 2, weight: 60, preset: preset), 4.5);
+      expect(
+        calculateDoseFromRate(rateMlPerHr: 4.5, weight: 60, preset: preset),
+        2,
+      );
+    });
+
     test('supports gram based presets', () {
       final preset = DrugPreset(
         id: 'mgso4',
@@ -322,7 +373,7 @@ void main() {
 
       final warning = validateDoseRange(7, preset);
 
-      expect(warning, contains('최대 권장 용량'));
+      expect(warning, contains('프리셋 등록 범위의 최대값'));
     });
 
     test('normalizes dose labels to the selected time unit', () {
@@ -422,6 +473,51 @@ void main() {
         validatePreset(_testPreset(rateIncrementMlPerHr: 0.0000001)),
         contains('소수점 6자리'),
       );
+    });
+
+    test('keeps precise amount, range, and calculated displays nonzero', () {
+      expect(formatNumber(0.025), '0.025');
+      expect(formatOptionalDose(0.004, 'IU/min'), '0.004 IU/min');
+      expect(formatCalculatedValue(0.004), '0.004');
+      expect(double.parse(formatCalculatedValue(1e-12)), greaterThan(0));
+      expect(formatCalculatedValue(0.1 + 0.2), '0.3');
+      expect(formatReservoirAmount(0.0001, 'mg'), '0.0001 mg');
+    });
+
+    test('rounds decimal midpoints up and values just below them down', () {
+      for (final sample in [
+        (increment: 0.1, raw: 0.15, expected: 0.2),
+        (increment: 0.01, raw: 1.005, expected: 1.01),
+        (increment: 0.1, raw: 0.1499999999, expected: 0.1),
+        (increment: 0.25, raw: 0.1249999999, expected: 0.0),
+        (increment: 0.25, raw: 0.125, expected: 0.25),
+        (increment: 0.000001, raw: 0.0000025, expected: 0.000003),
+      ]) {
+        expect(roundCalculatedRate(sample.raw,
+            _testPreset(rateIncrementMlPerHr: sample.increment)), sample.expected);
+      }
+    });
+
+    test('rejects unsupported increments even when very close to zero', () {
+      for (final increment in [1e-10, 0.1000000001]) {
+        final preset = _testPreset(rateIncrementMlPerHr: increment);
+        expect(validatePreset(preset), contains('소수점 6자리'));
+        expect(formatCalculatedRate(1, preset), '--');
+        expect(() => roundCalculatedRate(1, preset),
+            throwsA(isA<CalculationInputException>()));
+      }
+      expect(() => roundCalculatedRate(double.maxFinite, _testPreset()),
+          throwsA(isA<CalculationInputException>()));
+    });
+
+    test('rejects positive calculations that underflow to zero', () {
+      final preset = _testPreset();
+      expect(() => calculateRate(dose: double.minPositive, weight: 0.1, preset: preset),
+          throwsA(isA<CalculationInputException>()));
+      expect(() => calculateDoseFromRate(
+          rateMlPerHr: double.minPositive, weight: 100, preset: preset),
+          throwsA(isA<CalculationInputException>()));
+      expect(calculateDoseFromRate(rateMlPerHr: 0, weight: 100, preset: preset), 0);
     });
 
     test('rejects non-finite inputs and unsafe preset concentrations', () {

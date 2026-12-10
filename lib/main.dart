@@ -8,6 +8,8 @@ import 'models/drug_preset.dart';
 import 'services/drug_search.dart';
 import 'services/pump_calculator.dart';
 import 'services/preset_storage.dart';
+import 'services/quest_navigation_stub.dart'
+    if (dart.library.js_interop) 'services/quest_navigation_web.dart' as quest;
 import 'utils/pump_calculator_text.dart';
 import 'widgets/pump_calculator/calculator_section.dart';
 import 'widgets/pump_calculator/layout_constants.dart';
@@ -473,7 +475,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
         setState(() {
           _resultValue = '설정 확인';
           _resultDetail =
-              '계산값 ${formatNumber(rate)} mL/hr가 펌프 반올림 단위보다 작아 0 mL/hr가 됩니다. 농도와 펌프 단위를 확인해 주세요.';
+              '원계산 ${formatCalculatedValue(rate)} mL/hr가 펌프 단위로 반올림하면 0 mL/hr가 됩니다. 농도와 펌프 단위를 확인해 주세요.';
           _resultError = true;
           _resultDoseWarning = true;
         });
@@ -485,23 +487,27 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
         preset: preset,
       );
       final deliveredRangeWarning = validateDoseRange(deliveredDose, preset);
-      final rangeWarning = targetRangeWarning ??
-          (deliveredRangeWarning == null
+      final rangeWarning = targetRangeWarning != null
+          ? '입력한 처방 용량을 확인해 주세요. $targetRangeWarning'
+          : deliveredRangeWarning == null
               ? null
-              : '펌프 반올림 후 예상 용량 ${formatNumber(deliveredDose)} ${preset.doseUnit}: $deliveredRangeWarning');
+              : '반올림 후 예상 용량을 확인해 주세요. $deliveredRangeWarning';
+      final calculationSummary =
+          '원계산 ${formatCalculatedValue(rate)} mL/hr · 펌프 단위 '
+          '${formatNumber(preset.rateIncrementMlPerHr)} mL/hr\n'
+          '표시 속도로 역산한 예상 용량 ${formatCalculatedValue(deliveredDose)} ${preset.doseUnit}';
 
       setState(() {
         _resultValue = formatCalculatedRate(roundedRate, preset);
         _resultDetail = rangeWarning == null
-            ? '원계산 ${formatNumber(rate)} mL/hr를 펌프 단위 '
-                '${formatNumber(preset.rateIncrementMlPerHr)} mL/hr로 반올림한 결과입니다.'
-            : '권장 범위 밖입니다. $rangeWarning 처방과 약물 설정을 다시 확인해 주세요.';
+            ? calculationSummary
+            : '$rangeWarning\n$calculationSummary';
         _resultError = rangeWarning != null;
         _resultDoseWarning = rangeWarning != null;
       });
     } on CalculationInputException catch (error) {
       setState(() {
-        _resultValue = '단위 확인';
+        _resultValue = '설정 확인';
         _resultDetail = error.message;
         _resultError = true;
         _resultDoseWarning = false;
@@ -699,6 +705,11 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                 },
                 onPresetSearchChanged: (value) {
                   setState(() {
+                    if (value.trim().isNotEmpty && _selectedPresetId != null) {
+                      _selectedPresetId = null;
+                      _doseController.clear();
+                      _applyDefaultResult();
+                    }
                     _presetSearchQuery = value;
                     _isPresetSearchOpen = true;
                   });
@@ -711,6 +722,7 @@ class _PumpCalculatorPageState extends State<PumpCalculatorPage> {
                 },
                 onStartNewPatient: _startNewPatient,
                 onOpenSettings: _showPresetManager,
+                onOpenQuest: quest.openQuest,
                 onDoseChanged: _autoCalculate,
                 onWeightChanged: _autoCalculate,
               ),

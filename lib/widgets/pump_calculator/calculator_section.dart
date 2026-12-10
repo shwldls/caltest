@@ -27,6 +27,7 @@ class CalculatorSection extends StatelessWidget {
     required this.onPresetSearchChanged,
     required this.onPresetSearchSelected,
     required this.onClearPresetSearch,
+    this.onOpenQuest,
     required this.onStartNewPatient,
     required this.onOpenSettings,
     required this.onDoseChanged,
@@ -53,6 +54,7 @@ class CalculatorSection extends StatelessWidget {
   final ValueChanged<String> onPresetSearchChanged;
   final ValueChanged<String> onPresetSearchSelected;
   final VoidCallback onClearPresetSearch;
+  final VoidCallback? onOpenQuest;
   final VoidCallback onStartNewPatient;
   final VoidCallback onOpenSettings;
   final VoidCallback onDoseChanged;
@@ -61,11 +63,6 @@ class CalculatorSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final preset = selectedPreset;
-    final timeMultiplier =
-        preset == null ? '1' : timeUnitFactorLabelForPreset(preset);
-    final rangeText = preset == null
-        ? '-'
-        : '${formatOptionalDose(preset.minDose, preset.doseUnit)} ~ ${formatOptionalDose(preset.maxDose, preset.doseUnit)}';
     final isPersonal = preset != null &&
         personalPresets.any((item) => item.id == preset.id);
     final explicitMixLine = preset?.note.split('\n').any(
@@ -78,224 +75,332 @@ class CalculatorSection extends StatelessWidget {
             : !isPersonal || explicitMixLine
                 ? extractMixLine(preset.note, preset.name)
                 : '-';
-    final formulaText = preset == null
-        ? '-'
-        : '처방용량 × ${preset.useWeight ? '체중 × ' : ''}$timeMultiplier × '
-            '${formatNumber(preset.volumeMl)} mL ÷ ${formulaDrugAmount(preset)}';
+    final formulaText = preset != null && validatePreset(preset) == null
+        ? '처방용량 × ${preset.useWeight ? '체중 × ' : ''}'
+            '${timeUnitFactorLabelForPreset(preset)} × '
+            '${formatNumber(preset.volumeMl)} mL ÷ ${formulaDrugAmount(preset)}'
+        : '단위와 프리셋 설정을 확인해 주세요.';
+
+    final inputPanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SectionTitle('약물 선택'),
+        const SizedBox(height: 10),
+        Semantics(
+          textField: true,
+          label: '상품명 또는 성분명으로 약물 검색 및 선택',
+          child: TextField(
+            key: const Key('preset-search-field'),
+            controller: presetSearchController,
+            onTap: onPresetSearchTap,
+            textInputAction: TextInputAction.search,
+            autocorrect: false,
+            onChanged: onPresetSearchChanged,
+            onSubmitted: (_) {
+              if (presetSearchResults.length == 1) {
+                onPresetSearchSelected(presetSearchResults.first.id);
+              }
+            },
+            decoration: rowDecoration(hint: '상품명 또는 성분명 검색').copyWith(
+              prefixIcon: const Icon(Icons.search_rounded, color: snoobiBlue),
+              suffixIcon: showPresetSearchResults ||
+                      presetSearchQuery.trim().isNotEmpty
+                  ? IconButton(
+                      tooltip: '약물 목록 닫기',
+                      onPressed: onClearPresetSearch,
+                      icon: const Icon(Icons.close_rounded),
+                    )
+                  : const Icon(Icons.expand_more_rounded, color: snoobiMuted),
+            ),
+          ),
+        ),
+        if (showPresetSearchResults) ...[
+          const SizedBox(height: 8),
+          _PresetSearchResults(
+            results: presetSearchResults,
+            groupLabels: presetGroupLabels,
+            selectedPresetId: selectedPresetId,
+            onSelected: onPresetSearchSelected,
+          ),
+        ],
+        const SizedBox(height: 10),
+        if (preset == null)
+          const _MedicationRequiredBanner()
+        else
+          _SelectedMedicationCard(
+            preset: preset,
+            groupLabel: presetGroupLabels[preset.id] ?? 'MICU 프리셋',
+          ),
+        const SizedBox(height: 22),
+        const _SectionTitle('처방 입력'),
+        const SizedBox(height: 12),
+        _OrderFields(
+          preset: preset,
+          doseController: doseController,
+          weightController: weightController,
+          onDoseChanged: onDoseChanged,
+          onWeightChanged: onWeightChanged,
+        ),
+      ],
+    );
+
+    final outputPanel = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ResultBox(
+          value: resultValue,
+          isWarning: resultDoseWarning || resultError,
+        ),
+        if (resultDetail.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          ResultStatusBanner(
+            key: const Key('result-status-banner'),
+            message: resultDetail,
+            isWarning: resultDoseWarning || resultError,
+          ),
+        ],
+        if (preset != null) ...[
+          const SizedBox(height: 14),
+          _NoteBoard(
+            mixLine: mixLine,
+            rangeText: _rangeLabel(preset),
+            formulaText: formulaText,
+            additionalNote:
+                isPersonal ? preset.note : extractAdditionalNote(preset.note),
+          ),
+        ],
+        const Padding(
+          padding: EdgeInsets.only(top: 14),
+          child: Text(
+            '검토용 계산 보조 도구입니다. 병원의 임상 검증 전 실제 환자 투여에 사용하지 마세요.',
+            style: TextStyle(fontSize: 13, height: 1.5, color: snoobiMuted),
+          ),
+        ),
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: 4,
+      runSpacing: 2,
+      children: [
+        TextButton.icon(
+          key: const Key('open-settings-button'),
+          onPressed: onOpenSettings,
+          icon: const Icon(Icons.bookmarks_outlined, size: 18),
+          label: const Text('프리셋 보기'),
+        ),
+        TextButton.icon(
+          key: const Key('new-patient-button'),
+          onPressed: onStartNewPatient,
+          icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
+          label: const Text('새 환자 시작'),
+        ),
+      ],
+    );
 
     return ThemedBoard(
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const CloudHeader(titleSize: 28),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 10,
-            runSpacing: 8,
-            alignment: WrapAlignment.spaceBetween,
-            children: [
-              FilledButton.icon(
-                key: const Key('open-settings-button'),
-                onPressed: onOpenSettings,
-                icon: const Icon(Icons.bookmarks_outlined, size: 18),
-                label: const Text('프리셋 보기'),
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+          LayoutBuilder(builder: (context, constraints) {
+            final identity = Semantics(
+              header: true,
+              child: const Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: snoobiInk,
+                    foregroundColor: Colors.white,
+                    radius: 23,
+                    child: Icon(Icons.medical_services_outlined, size: 23),
+                  ),
+                  SizedBox(width: 12),
+                  Flexible(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Drug Calculator',
+                          style: TextStyle(
+                            color: snoobiBlue,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          '쫀득계산기',
+                          style: TextStyle(
+                            color: snoobiInk,
+                            fontSize: 26,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-              OutlinedButton.icon(
-                key: const Key('new-patient-button'),
-                onPressed: onStartNewPatient,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  foregroundColor: snoobiInk,
-                  side: const BorderSide(color: snoobiBorder),
-                ),
-                icon: const Icon(Icons.person_add_alt_1_rounded, size: 18),
-                label: const Text('새 환자 시작'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: const Text(
-              '환자가 바뀌면 이전 체중을 지워 주세요.',
-              style: TextStyle(fontSize: 12, height: 1.5, color: snoobiMuted),
-            ),
-          ),
+            );
+            if (constraints.maxWidth >= 640 &&
+                MediaQuery.textScalerOf(context).scale(16) <= 20) {
+              return Row(children: [Expanded(child: identity), actions]);
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [identity, const SizedBox(height: 6), actions],
+            );
+          }),
           const HandDrawnDivider(),
           Form(
             key: calculatorFormKey,
-            child: Column(
-              children: [
-                Semantics(
-                  textField: true,
-                  label: '상품명 또는 성분명으로 약물 검색 및 선택',
-                  child: TextField(
-                    key: const Key('preset-search-field'),
-                    controller: presetSearchController,
-                    onTap: onPresetSearchTap,
-                    textInputAction: TextInputAction.search,
-                    autocorrect: false,
-                    style: const TextStyle(fontSize: 16, height: 1.4),
-                    onChanged: onPresetSearchChanged,
-                    onSubmitted: (_) {
-                      if (presetSearchResults.length == 1) {
-                        onPresetSearchSelected(presetSearchResults.first.id);
-                      }
-                    },
-                    decoration: rowDecoration(
-                      hint: '상품명 또는 성분명 검색',
-                    ).copyWith(
-                      prefixIcon: const Icon(
-                        Icons.search_rounded,
-                        color: snoobiInk,
-                      ),
-                      suffixIcon: showPresetSearchResults ||
-                              presetSearchQuery.trim().isNotEmpty
-                          ? IconButton(
-                              tooltip: '약물 목록 닫기',
-                              onPressed: onClearPresetSearch,
-                              icon: const Icon(Icons.close_rounded),
-                            )
-                          : const Icon(
-                              Icons.arrow_drop_down_rounded,
-                              color: snoobiInk,
-                            ),
-                    ),
-                  ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      '한글·영문 모두 검색할 수 있어요. 농도를 확인한 뒤 선택해 주세요.',
-                      style: TextStyle(
-                          fontSize: 12.5, height: 1.5, color: snoobiMuted),
-                    ),
-                  ),
-                ),
-                if (showPresetSearchResults) ...[
-                  const SizedBox(height: 10),
-                  _PresetSearchResults(
-                    results: presetSearchResults,
-                    groupLabels: presetGroupLabels,
-                    selectedPresetId: selectedPresetId,
-                    onSelected: onPresetSearchSelected,
-                  ),
-                ],
-                const SizedBox(height: 12),
-                if (preset == null)
-                  const _MedicationRequiredBanner()
-                else
-                  _SelectedMedicationCard(
-                    preset: preset,
-                    groupLabel: presetGroupLabels[preset.id] ?? 'MICU 프리셋',
-                  ),
-                const SizedBox(height: 8),
-                CalculatorRow(
-                  label: '목표 유지용량',
-                  child: TextFormField(
-                    key: const Key('dose-field'),
-                    controller: doseController,
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w600),
-                    enabled: preset != null,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    textInputAction: preset?.useWeight == true
-                        ? TextInputAction.next
-                        : TextInputAction.done,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    decoration: rowDecoration(hint: '목표 유지용량 입력'),
-                    validator: preset == null
-                        ? null
-                        : (value) => _validatePositiveNumber(value, '목표 유지용량'),
-                    onChanged: (_) => onDoseChanged(),
-                  ),
-                  suffix: UnitLabel(preset?.doseUnit ?? '-'),
-                ),
-                CalculatorRow(
-                  label: '몸무게',
-                  child: TextFormField(
-                    key: const Key('weight-field'),
-                    controller: weightController,
-                    style: const TextStyle(
-                        fontSize: 18, fontWeight: FontWeight.w600),
-                    enabled: preset?.useWeight ?? false,
-                    keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
-                    ),
-                    textInputAction: TextInputAction.done,
-                    autovalidateMode: AutovalidateMode.onUserInteraction,
-                    decoration: rowDecoration(hint: '몸무게 입력'),
-                    validator: preset?.useWeight ?? false
-                        ? (value) => _validatePositiveNumber(value, '몸무게')
-                        : null,
-                    onChanged: (_) => onWeightChanged(),
-                  ),
-                  suffix: const UnitLabel('kg'),
-                ),
-                if (preset != null && !preset.useWeight)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2, bottom: 4),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        '체중을 사용하지 않는 약물입니다.',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w800,
-                          color: Color(0xFF555555),
-                        ),
-                      ),
-                    ),
-                  ),
-                CalculatorRow(
-                  label: '주입속도',
-                  child: ResultBox(
-                    value: resultValue,
-                    isWarning: resultDoseWarning || resultError,
-                  ),
-                  suffix: RateSuffix(showWarning: resultDoseWarning),
-                ),
-                if (resultDetail.trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  ResultStatusBanner(
-                    key: const Key('result-status-banner'),
-                    message: resultDetail,
-                    isWarning: resultDoseWarning || resultError,
-                  ),
-                ],
-                const Padding(
-                  padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    '검토용 계산 보조 도구입니다. 병원의 임상 검증 전 실제 환자 투여에 사용하지 마세요.',
-                    style: TextStyle(fontSize: 12, height: 1.5, color: snoobiMuted),
-                  ),
-                ),
-                if (preset != null) ...[
-                  const HandDrawnDivider(),
-                  _NoteBoard(
-                    mixLine: mixLine,
-                    rangeText: rangeText,
-                    formulaText: formulaText,
-                    additionalNote: isPersonal ? preset.note : extractAdditionalNote(preset.note),
-                  ),
-                ],
-              ],
-            ),
+            child: LayoutBuilder(builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 730 &&
+                  MediaQuery.textScalerOf(context).scale(16) <= 20;
+              if (wide) {
+                return Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(flex: 11, child: inputPanel),
+                    const SizedBox(width: 28),
+                    Expanded(flex: 9, child: outputPanel),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [inputPanel, const SizedBox(height: 22), outputPanel],
+              );
+            }),
           ),
-          const SizedBox(height: 10),
-          const Text(
-            '문의 13668 노지인',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 10, height: 1.3, color: snoobiMuted),
+          const HandDrawnDivider(),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 12,
+            children: [
+              const Text(
+                '문의 13668 노지인',
+                style: TextStyle(fontSize: 13, color: snoobiMuted),
+              ),
+              if (onOpenQuest != null)
+                TextButton.icon(
+                  key: const Key('open-quest-button'),
+                  onPressed: onOpenQuest,
+                  icon: const Icon(Icons.sports_esports_outlined, size: 19),
+                  label: const Text('MICU Quest 연습하기'),
+                ),
+            ],
           ),
         ],
       ),
     );
   }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.title);
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      header: true,
+      child: Text(
+        title,
+        style: const TextStyle(
+          fontSize: 18,
+          fontWeight: FontWeight.w800,
+          color: snoobiInk,
+        ),
+      ),
+    );
+  }
+}
+
+class _OrderFields extends StatelessWidget {
+  const _OrderFields({
+    required this.preset,
+    required this.doseController,
+    required this.weightController,
+    required this.onDoseChanged,
+    required this.onWeightChanged,
+  });
+
+  final DrugPreset? preset;
+  final TextEditingController doseController;
+  final TextEditingController weightController;
+  final VoidCallback onDoseChanged;
+  final VoidCallback onWeightChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final useWeight = preset?.useWeight == true;
+    final dose = TextFormField(
+      key: const Key('dose-field'),
+      controller: doseController,
+      enabled: preset != null,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textInputAction: useWeight ? TextInputAction.next : TextInputAction.done,
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      decoration: rowDecoration(hint: '용량 입력').copyWith(
+        labelText: '목표 유지용량',
+        floatingLabelBehavior: FloatingLabelBehavior.always,
+        suffixText: preset?.doseUnit,
+      ),
+      validator: preset == null
+          ? null
+          : (value) => _validatePositiveNumber(value, '목표 유지용량'),
+      onChanged: (_) => onDoseChanged(),
+    );
+    final unusedWeight = preset != null && !useWeight;
+    final weight = KeyedSubtree(
+      key: ValueKey(unusedWeight),
+      child: TextFormField(
+        key: const Key('weight-field'),
+        controller: unusedWeight ? null : weightController,
+        enabled: useWeight,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        textInputAction: TextInputAction.done,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
+        decoration: rowDecoration(hint: unusedWeight ? '체중 미사용' : '체중 입력')
+            .copyWith(
+          labelText: '환자 체중',
+          floatingLabelBehavior: FloatingLabelBehavior.always,
+          suffixText: unusedWeight ? null : 'kg',
+          helperText: useWeight && weightController.text.trim().isNotEmpty
+              ? '환자 변경 시 ‘새 환자 시작’'
+              : null,
+          helperMaxLines: 2,
+        ),
+        validator: useWeight
+            ? (value) => _validatePositiveNumber(value, '체중')
+            : null,
+        onChanged: (_) => onWeightChanged(),
+      ),
+    );
+    return LayoutBuilder(builder: (context, constraints) {
+      if (constraints.maxWidth >= 430 &&
+          MediaQuery.textScalerOf(context).scale(16) <= 18) {
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(flex: 3, child: dose),
+            const SizedBox(width: 12),
+            Expanded(flex: 2, child: weight),
+          ],
+        );
+      }
+      return Column(children: [dose, const SizedBox(height: 14), weight]);
+    });
+  }
+}
+
+String _rangeLabel(DrugPreset preset) {
+  final low = preset.minDose;
+  final high = preset.maxDose;
+  if (low == null && high == null) return '미등록';
+  if (low == null) return '${formatOptionalDose(high, preset.doseUnit)} 이하';
+  if (high == null) return '${formatOptionalDose(low, preset.doseUnit)} 이상';
+  return '${formatNumber(low)} ~ ${formatOptionalDose(high, preset.doseUnit)}';
 }
 
 String? _validatePositiveNumber(String? value, String label) {
@@ -321,11 +426,11 @@ class _MedicationRequiredBanner extends StatelessWidget {
         decoration: roundedDecoration(color: snoobiCream),
         child: const Row(
           children: [
-            Icon(Icons.touch_app_rounded, size: 21, color: snoobiInk),
+            Icon(Icons.info_outline_rounded, size: 21, color: snoobiInk),
             SizedBox(width: 10),
             Expanded(
               child: Text(
-                '약물을 먼저 선택해 주세요. 선택 전에는 계산할 수 없습니다.',
+                '검색 결과에서 실제 처방과 농도가 같은 약물을 선택해 주세요.',
                 style: TextStyle(
                   fontSize: 13.5,
                   height: 1.35,
@@ -355,7 +460,21 @@ class _SelectedMedicationCard extends StatelessWidget {
       volumeMl: preset.volumeMl,
       doseUnit: preset.doseUnit,
     );
-
+    final drugUnit = parseDrugAmountUnit(preset.drugUnit);
+    final doseUnit = parseDoseAmountUnit(preset.doseUnit);
+    String? concentration;
+    if (drugUnit != null && doseUnit != null && validatePreset(preset) == null) {
+      final amount = convertDrugAmountToDoseUnit(
+        amount: preset.drugAmount,
+        from: drugUnit,
+        to: doseUnit,
+      );
+      final perMl = amount / preset.volumeMl;
+      if (isFinitePositive(perMl)) {
+        concentration =
+            '${formatCalculatedValue(perMl)} ${doseAmountUnitLabel(doseUnit)}/mL';
+      }
+    }
     return Semantics(
       container: true,
       label: '선택 약물 ${preset.name}, $summary',
@@ -363,7 +482,7 @@ class _SelectedMedicationCard extends StatelessWidget {
         key: const Key('selected-medication-card'),
         width: double.infinity,
         padding: const EdgeInsets.all(16),
-        decoration: roundedDecoration(color: const Color(0xFFE8F7FF)),
+        decoration: roundedDecoration(color: const Color(0xFFF1F6FB)),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -387,15 +506,30 @@ class _SelectedMedicationCard extends StatelessWidget {
             ),
             _DrugAlternateNames(preset: preset),
             const SizedBox(height: 10),
+            const Text(
+              '총 약물량 / 최종 부피',
+              style: TextStyle(fontSize: 13, color: snoobiMuted),
+            ),
             Text(
-              summary,
+              '${formatReservoirAmount(preset.drugAmount, preset.drugUnit)} / '
+              '${formatNumber(preset.volumeMl)} mL',
               style: const TextStyle(
-                fontSize: 14,
-                height: 1.5,
-                fontWeight: FontWeight.w600,
+                fontSize: 16,
+                fontWeight: FontWeight.w700,
                 color: snoobiInk,
               ),
             ),
+            if (concentration != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                '농도  $concentration',
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: snoobiBlue,
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -436,7 +570,7 @@ class ResultStatusBanner extends StatelessWidget {
             Icon(
               isWarning
                   ? Icons.warning_amber_rounded
-                  : Icons.check_circle_outline_rounded,
+                  : Icons.info_outline_rounded,
               size: 21,
               color: color,
             ),
@@ -514,7 +648,7 @@ class _PresetSearchResults extends StatelessWidget {
                 shrinkWrap: true,
                 padding: EdgeInsets.zero,
                 itemCount: results.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                separatorBuilder: (_, __) => const Divider(color: snoobiBorder, height: 1),
                 itemBuilder: (context, index) {
                   final preset = results[index];
                   return _PresetSearchResultTile(
@@ -530,7 +664,7 @@ class _PresetSearchResults extends StatelessWidget {
               const Padding(
                 padding: EdgeInsets.only(top: 10),
                 child: Text(
-                  '목록을 스크롤해 다른 농도도 확인하세요.',
+                  '아래로 스크롤해 다른 프리셋을 확인하세요.',
                   style:
                       TextStyle(fontSize: 12, height: 1.4, color: snoobiMuted),
                 ),
@@ -559,7 +693,7 @@ class _PresetSearchResultTile extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       key: ValueKey('preset-search-result-${preset.id}'),
-      color: selected ? const Color(0xFFE8F7FF) : const Color(0xFFF1F6FB),
+      color: selected ? snoobiCream : Colors.white,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         onTap: onTap,
@@ -667,13 +801,16 @@ class _NoteBoard extends StatelessWidget {
     return Container(
       width: double.infinity,
       child: ScallopedCard(
-        padding: const EdgeInsets.fromLTRB(22, 22, 22, 20),
+        color: const Color(0xFFF7FAFD),
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _InfoLine(label: '희석 정보', value: mixLine),
-            const SizedBox(height: 18),
-            _InfoLine(label: '권장 범위', value: rangeText),
+            if (mixLine.isNotEmpty && mixLine != '-') ...[
+              _InfoLine(label: '희석 정보', value: mixLine),
+              const SizedBox(height: 12),
+            ],
+            _InfoLine(label: '프리셋 등록 범위', value: rangeText),
             const SizedBox(height: 6),
             Theme(
               data:

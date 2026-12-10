@@ -1,3 +1,5 @@
+import '../services/pump_calculator.dart' show formatNumber;
+
 String normalizeSearchText(String value) {
   return value.toLowerCase().replaceAll(RegExp(r'[\s()/_-]+'), '');
 }
@@ -76,16 +78,16 @@ String formatReservoirAmount(double amount, String unit) {
   final normalizedUnit = unit.trim().toLowerCase();
   if (normalizedUnit == 'mcg') {
     if (amount >= 1000000) {
-      return '${_formatDisplayNumber(amount / 1000000)} g';
+      return '${formatNumber(amount / 1000000)} g';
     }
     if (amount >= 1000) {
-      return '${_formatDisplayNumber(amount / 1000)} mg';
+      return '${formatNumber(amount / 1000)} mg';
     }
   }
   if (normalizedUnit == 'mg' && amount >= 1000) {
-    return '${_formatDisplayNumber(amount / 1000)} g';
+    return '${formatNumber(amount / 1000)} g';
   }
-  return '${_formatDisplayNumber(amount)} $unit';
+  return '${formatNumber(amount)} $unit';
 }
 
 String reservoirSummary({
@@ -95,10 +97,5 @@ String reservoirSummary({
   required String doseUnit,
 }) {
   return '${formatReservoirAmount(drugAmount, drugUnit)} / '
-      '${_formatDisplayNumber(volumeMl)} mL · $doseUnit';
-}
-
-String _formatDisplayNumber(double value) {
-  final text = value.toStringAsFixed(3);
-  return text.replaceFirst(RegExp(r'\.?0+$'), '');
+      '${formatNumber(volumeMl)} mL · $doseUnit';
 }

@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'layout_constants.dart';
-
 const snoobiSky = Color(0xFFF1F6FB);
 const snoobiPaper = Colors.white;
 const snoobiInk = Color(0xFF123053);
@@ -209,164 +207,6 @@ class CurrentDepartmentBox extends StatelessWidget {
   }
 }
 
-class CalculatorRow extends StatelessWidget {
-  const CalculatorRow({
-    required this.label,
-    required this.child,
-    this.suffix,
-    super.key,
-  });
-
-  final String label;
-  final Widget child;
-  final Widget? suffix;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      container: true,
-      label: '$label 영역',
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10),
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final useStackedLayout = constraints.maxWidth < 380 ||
-                MediaQuery.textScalerOf(context).scale(14) > 18;
-            final inputRow = Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(child: child),
-                if (suffix != null) ...[
-                  const SizedBox(width: 8),
-                  suffix!,
-                ],
-              ],
-            );
-
-            if (useStackedLayout) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(width: 112, child: LabelPill(text: label)),
-                  const SizedBox(height: 10),
-                  inputRow,
-                ],
-              );
-            }
-
-            return Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                SizedBox(width: 104, child: LabelPill(text: label)),
-                const SizedBox(width: 10),
-                Expanded(child: inputRow),
-              ],
-            );
-          },
-        ),
-      ),
-    );
-  }
-}
-
-class LabelPill extends StatelessWidget {
-  const LabelPill({required this.text, super.key});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      constraints: const BoxConstraints(minHeight: 36),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: snoobiCream,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: snoobiBorder),
-      ),
-      alignment: Alignment.center,
-      child: Text(
-        text,
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: 14,
-          fontWeight: FontWeight.w700,
-          color: snoobiInk,
-        ),
-      ),
-    );
-  }
-}
-
-class UnitLabel extends StatelessWidget {
-  const UnitLabel(this.text, {super.key});
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return CalculatorSuffixSlot(
-      child: Text(
-        text.replaceAll('/', '/\u200B'),
-        textAlign: TextAlign.center,
-        style: const TextStyle(
-          fontSize: calculatorUnitFontSize,
-          height: 1.4,
-          fontWeight: FontWeight.w600,
-          color: snoobiInk,
-        ),
-      ),
-    );
-  }
-}
-
-class CalculatorSuffixSlot extends StatelessWidget {
-  const CalculatorSuffixSlot({required this.child, super.key});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: calculatorSuffixWidth,
-      child: Center(child: child),
-    );
-  }
-}
-
-class RateSuffix extends StatelessWidget {
-  const RateSuffix({required this.showWarning, super.key});
-
-  final bool showWarning;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: calculatorSuffixWidth,
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const UnitLabel('mL/hr'),
-          const Text('cc/hr', style: TextStyle(fontSize: 11, color: snoobiMuted)),
-          if (showWarning)
-            const Padding(
-              padding: EdgeInsets.only(top: 5),
-              child: Text(
-                '범위 확인',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w900,
-                  color: Color(0xFFC12828),
-                ),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
 class ResultBox extends StatelessWidget {
   const ResultBox({required this.value, required this.isWarning, super.key});
 
@@ -375,35 +215,79 @@ class ResultBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isNumeric = double.tryParse(value)?.isFinite == true;
+    final empty = value == '--';
+    final background = isWarning
+        ? const Color(0xFF832F23)
+        : empty ? snoobiCream : snoobiInk;
+    final foreground = empty && !isWarning ? snoobiInk : Colors.white;
     return Semantics(
+      container: true,
       liveRegion: true,
-      label: isWarning ? '주의가 필요한 계산 결과 $value mL/hr' : '계산된 주입속도 $value mL/hr',
+      excludeSemantics: true,
+      label: empty
+          ? '주입속도 계산 대기'
+          : '주입속도 ${isWarning ? '확인 필요 ' : ''}$value${isNumeric ? ' mL/hr' : ''}',
       child: Container(
-        constraints: const BoxConstraints(minHeight: 76),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(18, 17, 18, 20),
         decoration: BoxDecoration(
-          color: isWarning ? const Color(0xFFFFF0ED) : const Color(0xFFEAF3FC),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color:
-                isWarning ? const Color(0xFFC12828) : snoobiBlue,
-            width: 1.5,
-          ),
+          color: background,
+          borderRadius: BorderRadius.circular(14),
         ),
-        alignment: Alignment.centerLeft,
-        child: FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 34,
-              fontWeight: FontWeight.w800,
-              fontFeatures: const [FontFeature.tabularFigures()],
-              color: isWarning ? const Color(0xFFC12828) : snoobiBlue,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  isWarning ? Icons.warning_amber_rounded : Icons.water_drop_outlined,
+                  color: foreground,
+                  size: 20,
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    '계산된 주입속도',
+                    style: TextStyle(
+                      color: foreground,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ),
+            const SizedBox(height: 12),
+            Wrap(
+              crossAxisAlignment: WrapCrossAlignment.end,
+              spacing: 10,
+              children: [
+                Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: empty || isNumeric ? 40 : 23,
+                    height: 1.1,
+                    fontWeight: FontWeight.w800,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                    color: foreground,
+                  ),
+                ),
+                if (empty || isNumeric)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      'mL/hr',
+                      style: TextStyle(
+                        color: foreground,
+                        fontSize: 17,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
       ),
     );

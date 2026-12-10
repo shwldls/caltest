@@ -93,6 +93,29 @@ void main() {
     expect(find.text('2.1'), findsOneWidget);
     expect(find.textContaining('1 g / 50 mL'), findsWidgets);
     expect(find.textContaining('펌프 단위 0.1 mL/hr'), findsOneWidget);
+    expect(find.textContaining('역산한 예상 용량 10 mcg/kg/min'), findsOneWidget);
+  });
+
+  testWidgets('a new search clears the previous rate before another drug is selected',
+      (tester) async {
+    await _openMicu(tester);
+    await _selectMedication(tester, 'propofol 1g/50mL');
+    final weight = _editableTextInside(const Key('weight-field'));
+    final dose = _editableTextInside(const Key('dose-field'));
+    await tester.enterText(weight, '70');
+    await tester.enterText(dose, '10');
+    await tester.pumpAndSettle();
+    expect(find.text('2.1'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('preset-search-field')), 'remi');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('selected-medication-card')), findsNothing);
+    expect(find.text('2.1'), findsNothing);
+    expect(find.text('--'), findsOneWidget);
+    expect(tester.widget<TextFormField>(find.byKey(const Key('dose-field'))).enabled,
+        isFalse);
+    expect(tester.widget<EditableText>(dose).controller.text, isEmpty);
+    expect(tester.widget<EditableText>(weight).controller.text, '70');
   });
 
   testWidgets('invalid and non-positive inputs show immediate reasons', (
@@ -131,7 +154,7 @@ void main() {
     final warning = find.byKey(const Key('result-status-banner'));
     final details = find.byKey(const Key('calculation-details-tile'));
     expect(warning, findsOneWidget);
-    expect(find.textContaining('권장 범위 밖입니다'), findsOneWidget);
+    expect(find.textContaining('입력한 처방 용량을 확인'), findsOneWidget);
     expect(
         tester.getTopLeft(warning).dy, lessThan(tester.getTopLeft(details).dy));
   });
